@@ -319,17 +319,17 @@ export function CollabToolbarAvatar({
       title={tooltipTitle}
       aria-label={`User account: ${tooltipTitle}`}
       className={cn(
-        "relative shrink-0 rounded-full flex items-center justify-center font-bold font-mono select-none overflow-hidden text-[10.5px]",
-        "border border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--text-primary)] shadow-xs",
-        "transition-all duration-150 ease-out hover:scale-105 hover:border-[var(--focus-ring)] hover:bg-[var(--bg-card-hover)]",
-        "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--focus-ring)]",
+        "relative shrink-0 rounded-full flex items-center justify-center font-semibold font-sans select-none overflow-hidden text-[11px] tracking-tight",
+        "border border-[var(--nav-control-border-hover)] bg-[var(--nav-control-hover)] text-[var(--ws-text-primary)]",
+        "transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:scale-105 hover:border-[var(--ws-accent-border)] hover:ring-2 hover:ring-[var(--ws-accent-soft)] active:scale-95",
+        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ws-accent)]",
         "motion-reduce:transition-none motion-reduce:hover:scale-100 cursor-pointer"
       )}
       style={{
         width: size,
         height: size,
         backgroundColor: collaborator.color ? `${collaborator.color}22` : undefined,
-        color: collaborator.color || "var(--text-primary)",
+        color: collaborator.color || "var(--ws-text-primary)",
       }}
     >
       {collaborator.imageUrl && !imageError ? (
@@ -357,7 +357,7 @@ export function CollabToolbarDivider({ className }: { className?: string }) {
       role="separator"
       aria-orientation="vertical"
       className={cn(
-        "h-4 w-px shrink-0 bg-[var(--border-default)] transition-colors duration-150",
+        "h-[14px] w-[1px] shrink-0 bg-[var(--nav-border)] transition-colors duration-200",
         className
       )}
     />
@@ -411,13 +411,13 @@ export function CollabToolbarIcon({
       aria-label={label}
       aria-pressed={isActive}
       className={cn(
-        "relative flex cursor-pointer items-center justify-center rounded-md border-0 p-1.5 transition-all duration-150 ease-out",
-        "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--focus-ring)]",
-        "active:scale-95 motion-reduce:transition-none motion-reduce:active:scale-100",
+        "relative flex h-[26px] w-[26px] cursor-pointer items-center justify-center rounded-full border-0 transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)]",
+        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ws-accent)]",
+        "active:scale-90 motion-reduce:transition-none motion-reduce:active:scale-100",
         disabled && "opacity-40 cursor-not-allowed pointer-events-none",
         isActive
-          ? "bg-[var(--action-primary)]/15 text-[var(--action-primary)] font-semibold shadow-xs"
-          : "text-[var(--text-secondary)] hover:bg-[var(--bg-card-hover)] hover:text-[var(--text-primary)]",
+          ? "bg-[var(--ws-accent-soft)] text-[var(--ws-accent-text)]"
+          : "text-[var(--ws-text-muted)] hover:bg-[var(--nav-control-hover)] hover:text-[var(--ws-text-primary)]",
         className
       )}
     >
@@ -446,10 +446,9 @@ export function CollabToolbar({
       role="toolbar"
       aria-label={ariaLabel}
       className={cn(
-        "inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-default)]",
-        "bg-[var(--bg-surface)] px-1.5 py-1 text-xs shadow-xs",
-        "backdrop-blur-xs transition-colors duration-150",
-        "motion-safe:animate-fade-in",
+        "inline-flex h-[34px] items-center gap-[5px] rounded-full border border-[var(--nav-control-border)]",
+        "bg-[var(--nav-control-bg)] hover:border-[var(--nav-control-border-hover)] px-[5px] text-xs shrink-0",
+        "transition-colors duration-200",
         className
       )}
     >

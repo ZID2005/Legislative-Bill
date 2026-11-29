@@ -128,6 +128,10 @@ export function ThemeSwitcher({
   };
 
   const isSmall = size === "sm";
+  const selectedIndex = Math.max(
+    0,
+    options.findIndex((o) => o.id === theme)
+  );
 
   return (
     <div
@@ -135,10 +139,30 @@ export function ThemeSwitcher({
       role="radiogroup"
       aria-label="Theme preference"
       className={cn(
-        "inline-flex items-center p-0.5 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-muted)]",
+        "relative inline-grid grid-cols-3 items-center p-[3px] rounded-full",
+        "bg-[var(--nav-control-bg)] border border-[var(--nav-control-border)]",
+        "hover:border-[var(--nav-control-border-hover)] text-[var(--ws-text-muted)]",
+        "transition-colors duration-200 select-none shrink-0",
+        isSmall ? "h-[34px]" : "h-[38px]",
         className
       )}
     >
+      {/* Fluid Sliding Active Thumb */}
+      <span
+        aria-hidden="true"
+        className={cn(
+          "pointer-events-none absolute top-[3px] bottom-[3px] left-[3px] rounded-full",
+          "border border-[var(--nav-thumb-border)]",
+          "transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
+        )}
+        style={{
+          width: "calc((100% - 6px) / 3)",
+          transform: `translate3d(${selectedIndex * 100}%, 0, 0)`,
+          background: "var(--nav-thumb-bg)",
+          boxShadow: "var(--nav-thumb-shadow)",
+        }}
+      />
+
       {options.map((option, idx) => {
         const isSelected = theme === option.id;
 
@@ -153,15 +177,26 @@ export function ThemeSwitcher({
             onClick={() => setTheme(option.id)}
             onKeyDown={(e) => handleKeyDown(e, idx)}
             className={cn(
-              "relative inline-flex items-center justify-center gap-1.5 rounded-md font-medium transition-all duration-150",
-              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]",
-              isSmall ? "px-2 py-1 text-xs" : "px-2.5 py-1.5 text-sm",
+              "relative z-10 inline-flex items-center justify-center gap-[5px] rounded-full font-medium cursor-pointer",
+              "transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ws-accent)]",
+              isSmall
+                ? showLabels
+                  ? "h-[28px] px-[10px] text-[12px]"
+                  : "h-[28px] w-[28px]"
+                : "h-[32px] px-[12px] text-[13px]",
               isSelected
-                ? "bg-[var(--bg-elevated)] text-[var(--text-primary)] shadow-xs border border-[var(--border-strong)]"
-                : "hover:text-[var(--text-primary)] hover:bg-[var(--bg-card-hover)] border border-transparent"
+                ? "text-[var(--ws-text-primary)]"
+                : "text-[var(--ws-text-muted)] hover:text-[var(--ws-text-primary)]"
             )}
           >
-            {option.icon}
+            <span
+              className={cn(
+                "inline-flex items-center justify-center transition-transform duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
+                isSelected ? "scale-105" : "scale-95 opacity-75"
+              )}
+            >
+              {option.icon}
+            </span>
             {showLabels && <span>{option.label}</span>}
           </button>
         );

@@ -406,52 +406,42 @@ describe("Task 1.7A — Global Navigation Frame (TopNavbar)", () => {
   });
 });
 
-describe("Task 1.7A — Executive Command Center (Root /)", () => {
-  it("renders concise executive headline and operational status strip", () => {
+describe("Task 1.7A / 1.15J — Landing Page Architecture & Operational Status Removal", () => {
+  it("verifies operational status strip was removed and Mercury headline is rendered", () => {
     render(<LandingPage />);
 
-    expect(screen.getByText(/PRODUCTION ENGINE ONLINE/i)).toBeInTheDocument();
-    expect(screen.getByText(/Statutory Firewalls Locked/i)).toBeInTheDocument();
-    expect(
-      screen.getByText(/India Legislative Intelligence & Market Impact Predictions/i)
-    ).toBeInTheDocument();
+    // Task 1.15J Requirement 1: Operational status strip must NOT be rendered
+    expect(screen.queryByText(/PRODUCTION ENGINE ONLINE/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Statutory Firewalls Locked/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/SOC-2 Audit Trail: Active/i)).not.toBeInTheDocument();
+
+    // Verify Mercury Headline
+    expect(screen.getByText(/Understand legislation./i)).toBeInTheDocument();
+    expect(screen.getByText(/See its impact on markets./i)).toBeInTheDocument();
   });
 
-  it("renders 6 coverage metric indicators with tabular figures", () => {
-    render(<LandingPage />);
-
-    expect(screen.getByText("20")).toBeInTheDocument();
-    expect(screen.getByText("44")).toBeInTheDocument();
-    expect(screen.getByText("47")).toBeInTheDocument();
-    expect(screen.getByText("4,700")).toBeInTheDocument();
-    expect(screen.getByText("70")).toBeInTheDocument();
-    expect(screen.getByText("104")).toBeInTheDocument();
-  });
-
-  it("renders Unified Decision Hubs and High-Impact Legislative Radar", () => {
+  it("renders Unified Decision Hubs and platform capabilities preview", () => {
     render(<LandingPage />);
 
     expect(screen.getByText(/Unified Decision Hubs/i)).toBeInTheDocument();
-    expect(screen.getByText("Legislative Workspace")).toBeInTheDocument();
-    expect(screen.getByText("Platform Coverage Overview")).toBeInTheDocument();
-    expect(screen.getByText("Portfolio Legislative Exposure")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Legislative Workspace/i })).toHaveAttribute("href", "/workspace");
+    expect(screen.getByRole("link", { name: /System Observatory/i })).toHaveAttribute("href", "/overview");
+    expect(screen.getByRole("link", { name: /Portfolio Legislative Exposure/i })).toHaveAttribute("href", "/portfolio");
 
-    // Legislative radar
-    expect(screen.getByText(/High-Impact Legislative Radar/i)).toBeInTheDocument();
-    expect(screen.getByText(/The Banking Laws \(Amendment\) Bill, 2024/i)).toBeInTheDocument();
-    expect(screen.getByText(/The Merchant Shipping Bill, 2024/i)).toBeInTheDocument();
+    // Event study preview
+    expect(screen.getByText(/The Banking Laws \(Amendment\) Act, 2024/i)).toBeInTheDocument();
   });
 
-  it("renders statutory firewall guarantees and core workflow cards", () => {
+  it("renders statutory firewall guarantees and core workflow capabilities", () => {
     render(<LandingPage />);
 
     expect(screen.getAllByText(/Zero State Stock Predictions/i).length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText(/Non-Listed Entity Isolation/i).length).toBeGreaterThanOrEqual(1);
 
-    expect(screen.getByText("Legislative Explorer")).toBeInTheDocument();
-    expect(screen.getByText("Market Predictions")).toBeInTheDocument();
-    expect(screen.getByText("Custom Watchlists")).toBeInTheDocument();
-    expect(screen.getByText("Grounded AI Analyst")).toBeInTheDocument();
+    expect(screen.getAllByText(/Legislative intelligence and bill analysis/i).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText(/Quantitative market-impact analysis/i).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText(/State legislative and statutory intelligence/i).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText(/Evidence-backed reports and stakeholder insights/i).length).toBeGreaterThanOrEqual(1);
   });
 });
 

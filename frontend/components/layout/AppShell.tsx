@@ -20,8 +20,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const isOnboarding =
     pathname === "/onboarding" || (typeof pathname === "string" && pathname.startsWith("/onboarding/"));
+  const isLanding = pathname === "/";
 
-  if (isOnboarding) {
+  if (isOnboarding || isLanding) {
     return (
       <main
         id="main-content"
@@ -36,13 +37,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <>
-      {/* Fixed top navigation bar */}
+      {/* Floating Apple Liquid Glass top navigation bar */}
       <TopNavbar />
 
-      {/* Main content area — padded below navbar (56px) */}
+      {/* Main content area — seamless unified canvas below floating liquid glass navbar */}
       <main
         id="main-content"
-        className="pt-14 min-h-screen bg-[var(--bg-base)] text-[var(--text-primary)]"
+        className="pt-[68px] min-h-screen bg-[var(--ws-canvas)] text-[var(--ws-text-primary)]"
         role="main"
         tabIndex={-1}
       >

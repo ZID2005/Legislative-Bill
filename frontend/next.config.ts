@@ -10,6 +10,9 @@ const nextConfig: NextConfig = {
   // Disable React strict mode double-renders in dev for faster HMR
   reactStrictMode: false,
 
+  // Disable the Next.js development indicator badge
+  devIndicators: false,
+
   // Skip TypeScript checks during dev compilation for speed
   typescript: { ignoreBuildErrors: true },
 

@@ -1,12 +1,12 @@
 /**
  * app/onboarding/layout.tsx
  * =========================
- * Dedicated full-screen layout for Seance's eight-step onboarding experience.
+ * Dedicated full-screen layout for Seance's eight-stage onboarding experience.
  *
- * TASK 1.15E: Single-Viewport Desktop Layout & Ghost Fibers Background.
- * - Mounts GhostFibersBackground once at the route layout level (zero remounts).
- * - Enforces single-viewport desktop fit (lg:h-screen lg:overflow-hidden) at 1440x900.
- * - Allows natural vertical scrolling on mobile/tablet when required.
+ * TASK 1.18 — Preserves GhostFibersBackground unchanged at the route layout level
+ * (zero remounts, zero modifications to WebGL rendering or animation parameters).
+ * Provides an open, full-viewport foreground canvas floating naturally above the
+ * living particle-fiber field.
  */
 
 import React from "react";
@@ -25,12 +25,12 @@ export default function OnboardingLayout({
   children: React.ReactNode;
 }) {
   return (
-    <div className="relative min-h-screen lg:h-screen lg:max-h-screen lg:overflow-hidden w-full bg-[#080808] text-[#F4F4F4] flex flex-col justify-between selection:bg-white/20 selection:text-white overflow-x-hidden">
-      {/* Full-viewport Ghost Fibers animated canvas behind all surfaces */}
+    <div className="relative min-h-screen w-full bg-[#080808] text-[#ededf3] flex flex-col selection:bg-[#5266eb]/30 selection:text-[#ededf3] overflow-x-hidden">
+      {/* Unmodified full-viewport Ghost Fibers animated canvas behind all foreground surfaces */}
       <GhostFibersBackground />
 
-      {/* Layered foreground content with translucent liquid glass surfaces */}
-      <div className="relative z-10 flex flex-col flex-1 w-full min-h-screen lg:min-h-0 lg:h-full justify-between">
+      {/* Open full-screen foreground onboarding layer */}
+      <div className="relative z-10 flex flex-col flex-1 w-full min-h-screen">
         {children}
       </div>
     </div>

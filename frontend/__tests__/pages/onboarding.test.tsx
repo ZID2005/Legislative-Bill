@@ -1,22 +1,9 @@
 /**
  * __tests__/pages/onboarding.test.tsx
  * =====================================
- * Unit & Integration Test Suite for Task 1.15A:
- * Seance Immersive Full-Screen Onboarding Redesign.
- *
- * Verifies:
- * 1. Isolated Route & Seance Wordmark rendering.
- * 2. Eight-stage progress stepper and step indicator.
- * 3. Step 1 (Welcome & Platform Introduction).
- * 4. Step 2 (Organization Profile & Validation).
- * 5. Step 3 (Role & Persona Selection).
- * 6. Step 4 (Jurisdiction Coverage & Multi-State Toggle).
- * 7. Step 5 (Starter Watchlist Seeding).
- * 8. Step 6 (Alert Preferences & Digest Frequency).
- * 9. Step 7 (Platform Capabilities Overview).
- * 10. Step 8 (Launch Command Center & API Persistence).
- * 11. FeatureCarousel 4-stage and 8-stage extensibility.
- * 12. LocalStorage draft persistence and rehydration.
+ * Unit & Integration Test Suite for Seance Eight-Stage Onboarding Experience.
+ * Updated for Task 1.18 Full-Screen Onboarding Redesign while preserving all
+ * 8-stage functionality, validation, persistence, API handoff, and FeatureCarousel exports.
  */
 
 import React from "react";
@@ -57,7 +44,7 @@ vi.mock("@/lib/api/alerts", () => ({
   },
 }));
 
-describe("Task 1.15A — Seance Immersive Onboarding Page", () => {
+describe("Seance Immersive Eight-Stage Onboarding Page", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();
@@ -70,17 +57,17 @@ describe("Task 1.15A — Seance Immersive Onboarding Page", () => {
     expect(screen.getByText("SEANCE")).toBeDefined();
     expect(screen.getByText(/India's Legislative Intelligence Engine/i)).toBeDefined();
     expect(screen.getAllByText(/Step 1 of 8/i).length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByRole("button", { name: /Continue →/i })).toBeDefined();
+    expect(screen.getByRole("button", { name: /Continue/i })).toBeDefined();
   });
 
   it("advances to Step 2 and validates required organization name", async () => {
     render(<OnboardingPage />);
 
     // Step 1 -> Step 2
-    fireEvent.click(screen.getByRole("button", { name: /Continue →/i }));
+    fireEvent.click(screen.getByTestId("onboarding-continue-btn"));
 
     await waitFor(() => {
-      expect(screen.getByText("Organization Profile")).toBeDefined();
+      expect(screen.getByRole("heading", { name: "Organization Profile" })).toBeDefined();
     });
 
     const orgInput = screen.getByLabelText(/Organization \/ Firm Name/i);
@@ -88,7 +75,7 @@ describe("Task 1.15A — Seance Immersive Onboarding Page", () => {
 
     // Clear org input to test validation
     fireEvent.change(orgInput, { target: { value: "" } });
-    fireEvent.click(screen.getByRole("button", { name: /Continue →/i }));
+    fireEvent.click(screen.getByTestId("onboarding-continue-btn"));
 
     expect(
       screen.getByText(/Please enter a valid organization name/i)
@@ -96,22 +83,22 @@ describe("Task 1.15A — Seance Immersive Onboarding Page", () => {
 
     // Provide valid input and continue to Step 3
     fireEvent.change(orgInput, { target: { value: "Apex Capital Research" } });
-    fireEvent.click(screen.getByRole("button", { name: /Continue →/i }));
+    fireEvent.click(screen.getByTestId("onboarding-continue-btn"));
 
     await waitFor(() => {
-      expect(screen.getByText("Select Your Persona")).toBeDefined();
+      expect(screen.getByRole("heading", { name: "Select Your Persona" })).toBeDefined();
     });
   });
 
   it("selects persona in Step 3 and allows moving back and forward", async () => {
     render(<OnboardingPage />);
 
-    // Jump or advance to step 3
-    fireEvent.click(screen.getByRole("button", { name: /Continue →/i })); // to step 2
-    fireEvent.click(screen.getByRole("button", { name: /Continue →/i })); // to step 3
+    // Step 1 -> 2 -> 3
+    fireEvent.click(screen.getByTestId("onboarding-continue-btn"));
+    fireEvent.click(screen.getByTestId("onboarding-continue-btn"));
 
     await waitFor(() => {
-      expect(screen.getByText("Select Your Persona")).toBeDefined();
+      expect(screen.getByRole("heading", { name: "Select Your Persona" })).toBeDefined();
     });
 
     // Select Regulatory Affairs Director
@@ -121,17 +108,16 @@ describe("Task 1.15A — Seance Immersive Onboarding Page", () => {
     fireEvent.click(regAffairsBtn);
 
     // Test Back button
-    const backBtn = screen.getByRole("button", { name: /← Back/i });
-    fireEvent.click(backBtn);
+    fireEvent.click(screen.getByTestId("onboarding-back-btn"));
 
     await waitFor(() => {
-      expect(screen.getByText("Organization Profile")).toBeDefined();
+      expect(screen.getByRole("heading", { name: "Organization Profile" })).toBeDefined();
     });
 
     // Continue again to Step 3
-    fireEvent.click(screen.getByRole("button", { name: /Continue →/i }));
+    fireEvent.click(screen.getByTestId("onboarding-continue-btn"));
     await waitFor(() => {
-      expect(screen.getByText("Select Your Persona")).toBeDefined();
+      expect(screen.getByRole("heading", { name: "Select Your Persona" })).toBeDefined();
     });
   });
 
@@ -139,12 +125,12 @@ describe("Task 1.15A — Seance Immersive Onboarding Page", () => {
     render(<OnboardingPage />);
 
     // Advance to step 4
-    fireEvent.click(screen.getByRole("button", { name: /Continue →/i })); // 2
-    fireEvent.click(screen.getByRole("button", { name: /Continue →/i })); // 3
-    fireEvent.click(screen.getByRole("button", { name: /Continue →/i })); // 4
+    fireEvent.click(screen.getByTestId("onboarding-continue-btn")); // 2
+    fireEvent.click(screen.getByTestId("onboarding-continue-btn")); // 3
+    fireEvent.click(screen.getByTestId("onboarding-continue-btn")); // 4
 
     await waitFor(() => {
-      expect(screen.getByText("Jurisdiction Coverage")).toBeDefined();
+      expect(screen.getByRole("heading", { name: "Jurisdiction Coverage" })).toBeDefined();
     });
 
     // Default jurisdictions: CENTRAL, KA, TS. Deselect them to test validation
@@ -157,50 +143,37 @@ describe("Task 1.15A — Seance Immersive Onboarding Page", () => {
     fireEvent.click(tsItem);
 
     // Attempt to continue with 0 jurisdictions
-    fireEvent.click(screen.getByRole("button", { name: /Continue →/i }));
+    fireEvent.click(screen.getByTestId("onboarding-continue-btn"));
     expect(
       screen.getByText(/Please select at least one parliamentary or state jurisdiction/i)
     ).toBeDefined();
 
     // Re-select Central Parliament
     fireEvent.click(centralItem);
-    fireEvent.click(screen.getByRole("button", { name: /Continue →/i }));
+    fireEvent.click(screen.getByTestId("onboarding-continue-btn"));
 
     await waitFor(() => {
-      expect(screen.getByText("Create Starter Watchlist")).toBeDefined();
+      expect(screen.getByRole("heading", { name: "Create Starter Watchlist" })).toBeDefined();
     });
   });
 
-  it("completes full 8-step wizard and executes API persistence on Finish", async () => {
+  it("completes full 8-step wizard and executes API persistence on Enter Command Center", async () => {
     render(<OnboardingPage />);
 
-    // Step 1 -> 2
-    fireEvent.click(screen.getByRole("button", { name: /Continue →/i }));
-    // Step 2 -> 3
-    fireEvent.click(screen.getByRole("button", { name: /Continue →/i }));
-    // Step 3 -> 4
-    fireEvent.click(screen.getByRole("button", { name: /Continue →/i }));
-    // Step 4 -> 5
-    fireEvent.click(screen.getByRole("button", { name: /Continue →/i }));
-    // Step 5 -> 6
-    fireEvent.click(screen.getByRole("button", { name: /Continue →/i }));
-    // Step 6 -> 7
-    fireEvent.click(screen.getByRole("button", { name: /Continue →/i }));
-    // Step 7 -> 8
-    fireEvent.click(screen.getByRole("button", { name: /Continue →/i }));
+    // Advance 1 -> 8
+    for (let i = 0; i < 7; i++) {
+      fireEvent.click(screen.getByTestId("onboarding-continue-btn"));
+    }
 
     await waitFor(() => {
-      expect(screen.getByText("You're All Set!")).toBeDefined();
+      expect(screen.getByText("Your workspace is ready.")).toBeDefined();
       expect(
-        screen.getByRole("button", { name: /Launch Command Center 🏛/i })
+        screen.getByRole("button", { name: /Enter Command Center/i })
       ).toBeDefined();
     });
 
-    // Click Launch
-    const launchBtn = screen.getByRole("button", {
-      name: /Launch Command Center 🏛/i,
-    });
-    fireEvent.click(launchBtn);
+    // Click Enter Command Center
+    fireEvent.click(screen.getByTestId("enter-command-center-btn"));
 
     await waitFor(() => {
       expect(watchlistsApi.createWatchlist).toHaveBeenCalledWith({
@@ -231,12 +204,12 @@ describe("Task 1.15A — Seance Immersive Onboarding Page", () => {
     render(<OnboardingPage />);
 
     await waitFor(() => {
-      expect(screen.getByText("Create Starter Watchlist")).toBeDefined();
+      expect(screen.getByRole("heading", { name: "Create Starter Watchlist" })).toBeDefined();
       expect(screen.getAllByText(/Step 5 of 8/i).length).toBeGreaterThanOrEqual(1);
     });
   });
 
-  it("resets draft state when Reset Draft button is clicked", async () => {
+  it("requires confirmation before resetting draft state via Reset Draft", async () => {
     localStorage.setItem(
       "seance_onboarding_draft",
       JSON.stringify({ step: 4, orgName: "Old Org" })
@@ -245,11 +218,16 @@ describe("Task 1.15A — Seance Immersive Onboarding Page", () => {
     render(<OnboardingPage />);
 
     await waitFor(() => {
-      expect(screen.getByText("Jurisdiction Coverage")).toBeDefined();
+      expect(screen.getByRole("heading", { name: "Jurisdiction Coverage" })).toBeDefined();
     });
 
-    const resetBtn = screen.getByRole("button", { name: /Reset Draft/i });
-    fireEvent.click(resetBtn);
+    // Clicking Reset Draft opens confirmation without resetting immediately
+    fireEvent.click(screen.getByTestId("reset-draft-btn"));
+    expect(screen.getByTestId("reset-draft-confirm-dialog")).toBeDefined();
+    expect(screen.getByRole("heading", { name: "Jurisdiction Coverage" })).toBeDefined();
+
+    // Confirming resets to Stage 1
+    fireEvent.click(screen.getByTestId("reset-draft-confirm-btn"));
 
     await waitFor(() => {
       expect(screen.getByText(/India's Legislative Intelligence Engine/i)).toBeDefined();

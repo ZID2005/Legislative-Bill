@@ -1,29 +1,15 @@
 /**
  * __tests__/pages/task-1-15h-onboarding-integration.test.tsx
  * ==========================================================
- * TASK 1.15H — ONBOARDING FLOW INTEGRATION & PRODUCTION READINESS TEST SUITE
- *
- * Verifies:
- * 1. Sequential progression through all 8 steps without skipping mandatory fields.
- * 2. Back and Next navigation preserves all form entries (org name, team size, persona, jurisdictions, watchlist, alerts).
- * 3. Prevention of skipping mandatory steps (Step 2 org name, Step 3 persona, Step 4 jurisdictions).
- * 4. Completed onboarding persistence:
- *    - Once completed, returns to Step 8 completion state ("seance_onboarding_completed").
- *    - Does NOT unnecessarily restart from Step 1.
- * 5. Incomplete onboarding resume:
- *    - Restores draft progress from localStorage cleanly without corruption.
- * 6. Accessible keyboard interaction:
- *    - Space & Enter toggles jurisdiction cards (Step 4) and watchlist cards (Step 5).
- *    - ARIA attributes (role="checkbox", aria-checked, aria-current="step", aria-live="polite").
- * 7. Reset draft wipes both draft and completion records, returning to clean Step 1.
+ * ONBOARDING FLOW INTEGRATION & PRODUCTION READINESS TEST SUITE
+ * Updated for Task 1.18 Full-Screen Onboarding Redesign while preserving
+ * all sequential flow, mandatory validation, persistence, keyboard, and reset checks.
  */
 
 import React from "react";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import OnboardingPage from "@/app/onboarding/page";
-import { watchlistsApi } from "@/lib/api/watchlists";
-import { alertsApi } from "@/lib/api/alerts";
 
 // Mock next/navigation
 const mockPush = vi.fn();
@@ -61,15 +47,15 @@ describe("Task 1.15H — Onboarding Flow Integration & Production Readiness", ()
     render(<OnboardingPage />);
 
     // Step 1 -> 2
-    fireEvent.click(screen.getByRole("button", { name: /Continue →/i }));
+    fireEvent.click(screen.getByTestId("onboarding-continue-btn"));
     await waitFor(() => {
-      expect(screen.getByText("Organization Profile")).toBeDefined();
+      expect(screen.getByRole("heading", { name: "Organization Profile" })).toBeDefined();
     });
 
     // Clear org name (< 2 chars)
     const orgInput = screen.getByLabelText(/Organization \/ Firm Name/i);
     fireEvent.change(orgInput, { target: { value: "A" } });
-    fireEvent.click(screen.getByRole("button", { name: /Continue →/i }));
+    fireEvent.click(screen.getByTestId("onboarding-continue-btn"));
 
     const errorAlert = screen.getByTestId("onboarding-validation-error");
     expect(errorAlert).toBeDefined();
@@ -81,16 +67,16 @@ describe("Task 1.15H — Onboarding Flow Integration & Production Readiness", ()
 
     // Fix org name and advance to step 3
     fireEvent.change(orgInput, { target: { value: "Quantitative Capital" } });
-    fireEvent.click(screen.getByRole("button", { name: /Continue →/i }));
+    fireEvent.click(screen.getByTestId("onboarding-continue-btn"));
 
     await waitFor(() => {
-      expect(screen.getByText("Select Your Persona")).toBeDefined();
+      expect(screen.getByRole("heading", { name: "Select Your Persona" })).toBeDefined();
     });
 
     // Advance to step 4
-    fireEvent.click(screen.getByRole("button", { name: /Continue →/i }));
+    fireEvent.click(screen.getByTestId("onboarding-continue-btn"));
     await waitFor(() => {
-      expect(screen.getByText("Jurisdiction Coverage")).toBeDefined();
+      expect(screen.getByRole("heading", { name: "Jurisdiction Coverage" })).toBeDefined();
     });
 
     // Deselect all jurisdictions to test mandatory validation
@@ -98,7 +84,7 @@ describe("Task 1.15H — Onboarding Flow Integration & Production Readiness", ()
     fireEvent.click(screen.getByText("Karnataka Legislature"));
     fireEvent.click(screen.getByText("Telangana Legislature"));
 
-    fireEvent.click(screen.getByRole("button", { name: /Continue →/i }));
+    fireEvent.click(screen.getByTestId("onboarding-continue-btn"));
     expect(
       screen.getByText(/Please select at least one parliamentary or state jurisdiction/i)
     ).toBeDefined();
@@ -108,9 +94,9 @@ describe("Task 1.15H — Onboarding Flow Integration & Production Readiness", ()
     render(<OnboardingPage />);
 
     // Step 1 -> 2
-    fireEvent.click(screen.getByRole("button", { name: /Continue →/i }));
+    fireEvent.click(screen.getByTestId("onboarding-continue-btn"));
     await waitFor(() => {
-      expect(screen.getByText("Organization Profile")).toBeDefined();
+      expect(screen.getByRole("heading", { name: "Organization Profile" })).toBeDefined();
     });
 
     // Custom org name & team size
@@ -119,38 +105,36 @@ describe("Task 1.15H — Onboarding Flow Integration & Production Readiness", ()
     fireEvent.click(screen.getByRole("button", { name: /20\+ analysts/i }));
 
     // Step 2 -> 3
-    fireEvent.click(screen.getByRole("button", { name: /Continue →/i }));
+    fireEvent.click(screen.getByTestId("onboarding-continue-btn"));
     await waitFor(() => {
-      expect(screen.getByText("Select Your Persona")).toBeDefined();
+      expect(screen.getByRole("heading", { name: "Select Your Persona" })).toBeDefined();
     });
 
     // Select Portfolio Manager
     fireEvent.click(screen.getByRole("button", { name: /Portfolio Manager/i }));
 
     // Step 3 -> 4
-    fireEvent.click(screen.getByRole("button", { name: /Continue →/i }));
+    fireEvent.click(screen.getByTestId("onboarding-continue-btn"));
     await waitFor(() => {
-      expect(screen.getByText("Jurisdiction Coverage")).toBeDefined();
+      expect(screen.getByRole("heading", { name: "Jurisdiction Coverage" })).toBeDefined();
     });
 
     // Toggle AP Assembly on
     fireEvent.click(screen.getByText("Andhra Pradesh Assembly"));
 
     // Navigate BACK to Step 3
-    fireEvent.click(screen.getByRole("button", { name: /← Back/i }));
+    fireEvent.click(screen.getByTestId("onboarding-back-btn"));
     await waitFor(() => {
-      expect(screen.getByText("Select Your Persona")).toBeDefined();
+      expect(screen.getByRole("heading", { name: "Select Your Persona" })).toBeDefined();
     });
-    // Check that Portfolio Manager is still pressed/selected
     const pmBtn = screen.getByRole("button", { name: /Portfolio Manager/i });
     expect(pmBtn.getAttribute("aria-pressed")).toBe("true");
 
     // Navigate BACK to Step 2
-    fireEvent.click(screen.getByRole("button", { name: /← Back/i }));
+    fireEvent.click(screen.getByTestId("onboarding-back-btn"));
     await waitFor(() => {
-      expect(screen.getByText("Organization Profile")).toBeDefined();
+      expect(screen.getByRole("heading", { name: "Organization Profile" })).toBeDefined();
     });
-    // Check that custom name & team size are preserved
     expect((screen.getByLabelText(/Organization \/ Firm Name/i) as HTMLInputElement).value).toBe(
       "Nexus Macro Advisors"
     );
@@ -159,18 +143,16 @@ describe("Task 1.15H — Onboarding Flow Integration & Production Readiness", ()
     ).toBe("true");
 
     // Navigate Forward again to Step 4
-    fireEvent.click(screen.getByRole("button", { name: /Continue →/i })); // to 3
-    fireEvent.click(screen.getByRole("button", { name: /Continue →/i })); // to 4
+    fireEvent.click(screen.getByTestId("onboarding-continue-btn")); // to 3
+    fireEvent.click(screen.getByTestId("onboarding-continue-btn")); // to 4
     await waitFor(() => {
-      expect(screen.getByText("Jurisdiction Coverage")).toBeDefined();
+      expect(screen.getByRole("heading", { name: "Jurisdiction Coverage" })).toBeDefined();
     });
-    // AP should still be checked
     const apCard = screen.getByLabelText(/Andhra Pradesh Assembly/i);
     expect(apCard.getAttribute("aria-checked")).toBe("true");
   });
 
-  it("3. completed onboarding does not unnecessarily restart and displays completed status", async () => {
-    // Simulate already completed onboarding stored in localStorage
+  it("3. completed onboarding does not unnecessarily restart and displays Workspace Ready", async () => {
     localStorage.setItem(
       "seance_onboarding_completed",
       JSON.stringify({
@@ -188,19 +170,18 @@ describe("Task 1.15H — Onboarding Flow Integration & Production Readiness", ()
     render(<OnboardingPage />);
 
     await waitFor(() => {
-      // Must NOT restart at Step 1
       expect(screen.queryByText(/India's Legislative Intelligence Engine/i)).toBeNull();
-      // Must display Step 8 completed status
-      expect(screen.getByText(/Workspace Ready & Configured/i)).toBeDefined();
-      expect(screen.getByText(/ONBOARDING COMPLETED/i)).toBeDefined();
+      expect(screen.getByText("Your workspace is ready.")).toBeDefined();
       expect(screen.getByText(/Established Hedge Fund/i)).toBeDefined();
+      expect(screen.queryByText(/SETUP COMPLETE/i)).toBeNull();
+      expect(screen.queryByText("100%")).toBeNull();
       expect(
-        screen.getByRole("button", { name: /Enter Command Center 🏛/i })
+        screen.getByRole("button", { name: /Enter Command Center/i })
       ).toBeDefined();
     });
 
     // Clicking Enter Command Center navigates directly to /workspace
-    fireEvent.click(screen.getByRole("button", { name: /Enter Command Center 🏛/i }));
+    fireEvent.click(screen.getByTestId("enter-command-center-btn"));
     expect(mockPush).toHaveBeenCalledWith("/workspace");
   });
 
@@ -221,11 +202,10 @@ describe("Task 1.15H — Onboarding Flow Integration & Production Readiness", ()
     render(<OnboardingPage />);
 
     await waitFor(() => {
-      expect(screen.getByText("Notification & Digest Frequency")).toBeDefined();
+      expect(screen.getByRole("heading", { name: "Notification & Digest Frequency" })).toBeDefined();
       expect(screen.getAllByText(/Step 6 of 8/i).length).toBeGreaterThanOrEqual(1);
     });
 
-    // Weekly Brief should be selected
     const weeklyBtn = screen.getByRole("button", { name: /Weekly Brief/i });
     expect(weeklyBtn.getAttribute("aria-pressed")).toBe("true");
   });
@@ -234,12 +214,12 @@ describe("Task 1.15H — Onboarding Flow Integration & Production Readiness", ()
     render(<OnboardingPage />);
 
     // Advance to Step 4
-    fireEvent.click(screen.getByRole("button", { name: /Continue →/i })); // 2
-    fireEvent.click(screen.getByRole("button", { name: /Continue →/i })); // 3
-    fireEvent.click(screen.getByRole("button", { name: /Continue →/i })); // 4
+    fireEvent.click(screen.getByTestId("onboarding-continue-btn")); // 2
+    fireEvent.click(screen.getByTestId("onboarding-continue-btn")); // 3
+    fireEvent.click(screen.getByTestId("onboarding-continue-btn")); // 4
 
     await waitFor(() => {
-      expect(screen.getByText("Jurisdiction Coverage")).toBeDefined();
+      expect(screen.getByRole("heading", { name: "Jurisdiction Coverage" })).toBeDefined();
     });
 
     const klCard = screen.getByLabelText(/Kerala Assembly/i);
@@ -254,9 +234,9 @@ describe("Task 1.15H — Onboarding Flow Integration & Production Readiness", ()
     expect(klCard.getAttribute("aria-checked")).toBe("false");
 
     // Advance to Step 5
-    fireEvent.click(screen.getByRole("button", { name: /Continue →/i }));
+    fireEvent.click(screen.getByTestId("onboarding-continue-btn"));
     await waitFor(() => {
-      expect(screen.getByText("Create Starter Watchlist")).toBeDefined();
+      expect(screen.getByRole("heading", { name: "Create Starter Watchlist" })).toBeDefined();
     });
 
     const gigCard = screen.getByLabelText(/Karnataka Gig Workers Welfare Act 2024/i);
@@ -267,7 +247,7 @@ describe("Task 1.15H — Onboarding Flow Integration & Production Readiness", ()
     expect(gigCard.getAttribute("aria-checked")).toBe("true");
   });
 
-  it("6. resets draft and completion state cleanly when Reset Draft is clicked", async () => {
+  it("6. resets draft and completion state cleanly when Reset Draft is confirmed", async () => {
     localStorage.setItem(
       "seance_onboarding_completed",
       JSON.stringify({
@@ -279,16 +259,18 @@ describe("Task 1.15H — Onboarding Flow Integration & Production Readiness", ()
     render(<OnboardingPage />);
 
     await waitFor(() => {
-      expect(screen.getByText(/Workspace Ready & Configured/i)).toBeDefined();
+      expect(screen.getByText("Your workspace is ready.")).toBeDefined();
     });
 
-    const resetBtn = screen.getByRole("button", { name: /Reset Draft/i });
-    fireEvent.click(resetBtn);
+    fireEvent.click(screen.getByTestId("reset-draft-btn"));
+    expect(screen.getByTestId("reset-draft-confirm-dialog")).toBeDefined();
+    fireEvent.click(screen.getByTestId("reset-draft-confirm-btn"));
 
     await waitFor(() => {
       expect(screen.getByText(/India's Legislative Intelligence Engine/i)).toBeDefined();
       expect(screen.getAllByText(/Step 1 of 8/i).length).toBeGreaterThanOrEqual(1);
       expect(localStorage.getItem("seance_onboarding_completed")).toBeNull();
+      expect(localStorage.getItem("seance_onboarding_handoff")).toBeNull();
     });
   });
 });

@@ -38,6 +38,7 @@ export interface OnboardingHandoffData {
 
 export const ONBOARDING_COMPLETED_KEY = "seance_onboarding_completed";
 export const ONBOARDING_DRAFT_KEY = "seance_onboarding_draft";
+export const ONBOARDING_HANDOFF_KEY = "seance_onboarding_handoff";
 export const GUIDANCE_DISMISSED_KEY = "seance_first_run_guidance_dismissed";
 export const HERO_COLLAPSED_KEY = "seance_persona_hero_collapsed";
 
@@ -342,7 +343,9 @@ export function getOnboardingHandoff(): OnboardingHandoffData {
   }
 
   try {
-    const raw = localStorage.getItem(ONBOARDING_COMPLETED_KEY);
+    const raw =
+      localStorage.getItem(ONBOARDING_COMPLETED_KEY) ||
+      localStorage.getItem(ONBOARDING_HANDOFF_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
       if (parsed && typeof parsed === "object") {
@@ -414,7 +417,9 @@ export function saveOnboardingHandoff(data: Partial<OnboardingHandoffData>): Onb
 
   if (typeof window !== "undefined") {
     try {
-      localStorage.setItem(ONBOARDING_COMPLETED_KEY, JSON.stringify(updated));
+      const serialized = JSON.stringify(updated);
+      localStorage.setItem(ONBOARDING_COMPLETED_KEY, serialized);
+      localStorage.setItem(ONBOARDING_HANDOFF_KEY, serialized);
     } catch {
       // Ignore write errors in restricted sandboxes
     }

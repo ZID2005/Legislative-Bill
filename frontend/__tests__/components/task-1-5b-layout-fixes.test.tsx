@@ -101,16 +101,16 @@ describe("Task 1.5B.1 — Root Page Dual-Theme & High-Contrast Verification", ()
   it("renders LandingPage with high contrast CTA text and semantic tokens", () => {
     render(<LandingPage />);
 
-    // Verify main CTA has text-white on blue-600 for AAA contrast in both themes
-    const launchBtn = screen.getByRole("link", { name: /Launch Command Center/i });
-    expect(launchBtn).toBeInTheDocument();
-    expect(launchBtn.className).toContain("text-white");
-    expect(launchBtn.className).toContain("bg-blue-600");
+    // Verify main CTA has text-white on Cobalt (#5266eb) for AAA contrast in both themes
+    const launchBtns = screen.getAllByRole("link", { name: /Explore the Platform/i });
+    expect(launchBtns.length).toBeGreaterThanOrEqual(1);
+    expect(launchBtns[0].className).toContain("text-white");
+    expect(launchBtns[0].className).toContain("bg-[#5266eb]");
 
-    // Verify presence of core workflow cards
-    expect(screen.getByText("Legislative Explorer")).toBeInTheDocument();
-    expect(screen.getByText("Market Predictions")).toBeInTheDocument();
-    expect(screen.getByText("Custom Watchlists")).toBeInTheDocument();
-    expect(screen.getByText("Grounded AI Analyst")).toBeInTheDocument();
+    // Verify presence of core capabilities and decision hubs
+    expect(screen.getAllByText(/Unified Decision Hubs/i).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText(/Legislative intelligence and bill analysis/i).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText(/Quantitative market-impact analysis/i).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText(/State legislative and statutory intelligence/i).length).toBeGreaterThanOrEqual(1);
   });
 });

@@ -1,47 +1,66 @@
-﻿/**
+/**
  * components/workspace/AIWorkspaceAssistant.tsx
  * =============================================
- * Grounded AI Legislative Assistant embedded in the personalized workspace.
- * Queries the user's active watchlists, triggered alerts, and monitored entities.
- * Dual-theme synchronized for Seance.
+ * Section G — Ask Seance (Compact, Persona-Aware Contextual AI Assistant).
+ *
+ * Redesign features:
+ * - Compact card tailored for the workspace secondary column with clean expandable chat view.
+ * - Dynamically displays 3–4 persona-relevant suggested questions synced with the active workspace persona.
+ * - Uses existing grounded /api/v1/ai/ask endpoint (`context_type: "workspace"`, `context_id: "workspace_home"`).
+ * - Preserves provenance citations behind progressive disclosure and mandatory non-advisory disclaimer.
+ * - Zero simulated answers or fabricated predictions.
  */
 
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
+import Link from "next/link";
 import { aiApi } from "@/lib/api/ai";
 import type { AIAskResponse, AIPersona } from "@/types/api";
-import { AiAnalystIcon, SpinnerIcon, ShieldIcon } from "@/components/ui/Icons";
-import { Button } from "@/components/ui/Button";
+import type { CanonicalPersona } from "@/lib/onboarding/handoff";
+import { WORKSPACE_PERSONA_VIEWS } from "@/lib/workspace/personaConfig";
+import {
+  AiAnalystIcon,
+  ChevronDownIcon,
+  ShieldIcon,
+  SpinnerIcon,
+} from "@/components/ui/Icons";
+import { cn } from "@/lib/utils";
 
-const PROMPT_CHIPS = [
-  "What changed in my watchlists?",
-  "Summarize my unread alerts.",
-  "Which watched bills changed?",
-  "Which watched companies have new legislative exposure?",
-  "Explain my latest risk updates.",
-  "What State legislative activity affects my watchlists?",
-];
+export interface AIWorkspaceAssistantProps {
+  workspacePersona?: CanonicalPersona;
+}
 
-const PERSONAS: { id: AIPersona; label: string }[] = [
-  { id: "GENERAL_PUBLIC", label: "General Public" },
-  { id: "INVESTOR", label: "Investor" },
-  { id: "CORPORATE_POLICY", label: "Corporate Policy" },
-];
+interface ChatExchange {
+  id: string;
+  question: string;
+  response: AIAskResponse;
+}
 
-export function AIWorkspaceAssistant() {
+export function AIWorkspaceAssistant({
+  workspacePersona = "INVESTOR",
+}: AIWorkspaceAssistantProps) {
+  const personaView = WORKSPACE_PERSONA_VIEWS[workspacePersona];
   const [question, setQuestion] = useState("");
-  const [selectedPersona, setSelectedPersona] = useState<AIPersona>("INVESTOR");
+  const [selectedPersona, setSelectedPersona] = useState<AIPersona>(personaView.aiPersona);
   const [loading, setLoading] = useState(false);
-  const [response, setResponse] = useState<AIAskResponse | null>(null);
+  const [history, setHistory] = useState<ChatExchange[]>([]);
+  const [expandedChat, setExpandedChat] = useState(false);
+  const [openSourcesId, setOpenSourcesId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  // Sync assistant persona smoothly whenever workspace persona changes
+  useEffect(() => {
+    setSelectedPersona(WORKSPACE_PERSONA_VIEWS[workspacePersona].aiPersona);
+  }, [workspacePersona]);
 
   const handleAsk = async (queryText: string) => {
     const q = queryText.trim();
-    if (!q) return;
+    if (!q || loading) return;
 
     setLoading(true);
     setError(null);
+    setExpandedChat(true);
     try {
       const res = await aiApi.ask({
         question: q,
@@ -49,10 +68,18 @@ export function AIWorkspaceAssistant() {
         context_id: "workspace_home",
         persona: selectedPersona,
       });
-      setResponse(res);
+      setHistory((prev) => [
+        ...prev,
+        {
+          id: `msg_${Date.now()}_${prev.length}`,
+          question: q,
+          response: res,
+        },
+      ]);
+      setQuestion("");
     } catch (err: unknown) {
       console.error("AI assistant query failed:", err);
-      setError("Unable to generate response. Please verify backend connection and try again.");
+      setError("Unable to reach the grounded assistant right now. Please try again shortly.");
     } finally {
       setLoading(false);
     }
@@ -63,150 +90,208 @@ export function AIWorkspaceAssistant() {
     handleAsk(question);
   };
 
+  const latest = history[history.length - 1] || null;
+  const visibleExchanges = expandedChat ? history : latest ? [latest] : [];
+
   return (
-    <div className="bg-[var(--bg-card)] border border-[var(--border-default)] rounded-2xl p-6 shadow-xs transition-colors">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-4 border-b border-[var(--border-default)]">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-[var(--action-primary)]/10 border border-[var(--action-primary)]/20 flex items-center justify-center text-[var(--action-primary)] flex-shrink-0 shadow-xs">
-            <AiAnalystIcon size="lg" />
+    <section
+      data-testid="workspace-ai-assistant"
+      aria-label="Ask Seance Workspace AI Assistant"
+      className="rounded-2xl border border-[var(--ws-border)] bg-[var(--ws-surface)] p-5 space-y-4"
+      style={{ boxShadow: "var(--ws-shadow-sm)" }}
+    >
+      {/* Compact Header */}
+      <div className="flex items-start justify-between gap-3 pb-3.5 border-b border-[var(--ws-border-subtle)]">
+        <div className="flex items-start gap-2.5 min-w-0">
+          <div className="w-9 h-9 rounded-lg bg-[var(--ws-accent-soft)] border border-[var(--ws-accent-border)] flex items-center justify-center text-[var(--ws-accent-text)] shrink-0 mt-0.5">
+            <AiAnalystIcon size={17} />
           </div>
-          <div>
-            <h3 className="text-base font-semibold tracking-tight text-[var(--text-primary)] flex items-center gap-2">
-              <span>Workspace AI Assistant</span>
-              <span className="text-[10px] uppercase font-mono font-bold tracking-wider px-2 py-0.5 rounded-full bg-[var(--action-primary)]/15 text-[var(--action-primary)] border border-[var(--action-primary)]/30">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[12px] font-medium text-[var(--ws-text-muted)]">
+                Workspace AI Assistant
+              </span>
+              <span className="text-[11px] font-medium px-1.5 py-0.5 rounded bg-[var(--ws-accent-soft)] text-[var(--ws-accent-text)] border border-[var(--ws-accent-border)]">
                 Grounded
               </span>
-            </h3>
-            <p className="text-xs text-[var(--text-muted)] mt-0.5">
-              Personalized qualitative intelligence grounded in your monitored bills, companies, and alert streams.
+            </div>
+            <h2 className="text-[18px] sm:text-[19px] font-semibold tracking-tight text-[var(--ws-text-primary)] leading-snug mt-0.5">
+              Ask Seance
+            </h2>
+            <p className="text-[13px] text-[var(--ws-text-muted)] leading-relaxed">
+              What would you like to understand?
             </p>
           </div>
         </div>
 
-        {/* Persona Select */}
-        <div className="flex items-center gap-2">
-          <span className="text-xs font-medium text-[var(--text-muted)]">Perspective:</span>
-          <div className="flex rounded-xl bg-[var(--bg-secondary)] p-1 border border-[var(--border-default)]">
-            {PERSONAS.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                onClick={() => setSelectedPersona(p.id)}
-                className={`px-2.5 py-1 text-xs rounded-lg transition-colors font-medium ${
-                  selectedPersona === p.id
-                    ? "bg-[var(--action-primary)] text-[var(--text-primary)] shadow-xs font-semibold"
-                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-card-hover)]"
-                }`}
-              >
-                {p.label}
-              </button>
-            ))}
-          </div>
-        </div>
+        <Link
+          href="/ai-analyst"
+          title="Open full AI Analyst workspace"
+          className="text-[12.5px] font-medium text-[var(--ws-accent-text)] hover:underline shrink-0"
+        >
+          Full Analyst →
+        </Link>
       </div>
 
-      {/* Suggested Chips */}
-      <div className="mt-4">
-        <p className="text-[11px] font-semibold text-[var(--text-muted)] mb-2 uppercase tracking-wider">
-          Suggested Inquiries
-        </p>
-        <div className="flex flex-wrap gap-2">
-          {PROMPT_CHIPS.map((chip, idx) => (
+      {/* Persona-Relevant Suggested Questions (3-4 concise prompts with staggered reveal) */}
+      <div key={`prompts-${workspacePersona}`} className="ws-persona-swap space-y-2">
+        <span className="text-[12.5px] font-medium text-[var(--ws-text-muted)] block">
+          Suggested for {personaView.shortLabel}
+        </span>
+        <div className="flex flex-col gap-2">
+          {personaView.aiPrompts.slice(0, 4).map((promptText, idx) => (
             <button
-              key={idx}
+              key={`${workspacePersona}-${idx}`}
               type="button"
+              disabled={loading}
               onClick={() => {
-                setQuestion(chip);
-                handleAsk(chip);
+                setQuestion(promptText);
+                handleAsk(promptText);
               }}
-              className="text-xs px-3 py-1.5 rounded-lg bg-[var(--bg-secondary)] hover:bg-[var(--bg-card-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-[var(--border-default)] hover:border-[var(--action-primary)]/40 transition-all text-left shadow-xs"
+              style={{ ["--stagger-index" as string]: idx }}
+              data-testid={`ai-prompt-chip-${idx}`}
+              className="ws-reveal-item ws-tab-card-enter w-full text-left text-[13px] leading-[1.45] px-3.5 py-2.5 rounded-lg border border-[var(--ws-border-subtle)] bg-[var(--ws-canvas)] hover:bg-[var(--ws-surface-hover)] hover:border-[var(--ws-accent-border)] text-[var(--ws-text-secondary)] hover:text-[var(--ws-text-primary)] transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ws-accent)]"
             >
-              {chip}
+              {promptText}
             </button>
           ))}
         </div>
       </div>
 
-      {/* Query Form */}
-      <form onSubmit={onSubmit} className="mt-4 flex gap-2">
+      {/* Query Input */}
+      <form onSubmit={onSubmit} className="flex items-center gap-2">
+        <label htmlFor="workspace-ai-input" className="sr-only">
+          Ask Seance a question about your legislative workspace
+        </label>
         <input
+          id="workspace-ai-input"
           type="text"
           value={question}
           onChange={(e) => setQuestion(e.target.value)}
-          placeholder="Ask a question about your watchlists, regulatory risks, or alerts..."
-          className="flex-1 bg-[var(--input-bg)] border border-[var(--input-border)] rounded-xl px-4 py-2.5 text-sm text-[var(--text-primary)] placeholder-[var(--text-muted)] focus:outline-none focus:border-transparent focus:ring-2 focus:ring-[var(--focus-ring)] transition-all"
+          placeholder={personaView.aiPlaceholder}
+          className="flex-1 min-w-0 h-10 rounded-lg border border-[var(--ws-border)] bg-[var(--ws-canvas)] px-3.5 text-[13.5px] text-[var(--ws-text-primary)] placeholder-[var(--ws-text-faint)] focus:outline-none focus:ring-2 focus:ring-[var(--ws-accent)] focus:border-transparent transition-all"
         />
-        <Button
+        <button
           type="submit"
-          variant="primary"
           disabled={loading || !question.trim()}
-          loading={loading}
-          className="px-5 py-2.5 font-semibold"
+          data-testid="ai-ask-submit-btn"
+          className="inline-flex items-center justify-center h-10 px-4 rounded-lg bg-[var(--ws-accent)] hover:bg-[var(--ws-accent-hover)] disabled:opacity-45 disabled:cursor-not-allowed text-white text-[13px] font-semibold transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ws-accent)]"
         >
-          Ask
-        </Button>
+          {loading ? <SpinnerIcon size="xs" /> : "Ask"}
+        </button>
       </form>
 
-      {/* Error display */}
+      {/* Error State */}
       {error && (
-        <div className="mt-4 p-3.5 rounded-xl bg-[var(--color-danger-bg)] border border-[var(--color-danger-border)] text-xs text-[var(--color-danger)] font-medium">
+        <div
+          role="alert"
+          className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-[13px] text-rose-600 dark:text-rose-300"
+        >
           {error}
         </div>
       )}
 
-      {/* Loading Skeleton */}
-      {loading && !response && (
-        <div className="mt-4 p-4 rounded-xl bg-[var(--bg-secondary)] border border-[var(--border-default)] animate-pulse space-y-2.5">
-          <div className="h-3 bg-[var(--skeleton-bg)] rounded w-3/4" />
-          <div className="h-3 bg-[var(--skeleton-bg)] rounded w-5/6" />
-          <div className="h-3 bg-[var(--skeleton-bg)] rounded w-2/3" />
+      {/* Loading Indicator */}
+      {loading && (
+        <div className="rounded-xl border border-[var(--ws-border-subtle)] bg-[var(--ws-canvas)] p-3.5 space-y-2 animate-pulse">
+          <div className="h-3 w-3/4 rounded bg-[var(--ws-surface-elevated)]" />
+          <div className="h-3 w-5/6 rounded bg-[var(--ws-surface-elevated)]" />
+          <div className="h-3 w-2/3 rounded bg-[var(--ws-surface-elevated)]" />
         </div>
       )}
 
-      {/* AI Response Display */}
-      {response && !loading && (
-        <div className="mt-5 p-5 rounded-xl bg-[var(--bg-secondary)] border border-[var(--border-default)] space-y-4">
-          <div className="flex items-center justify-between text-xs text-[var(--text-muted)] border-b border-[var(--border-default)] pb-2.5">
-            <span className="font-semibold text-[var(--text-primary)]">Qualitative Intelligence Brief</span>
-            <span className="text-[11px] text-[var(--text-muted)] font-mono">
-              Model: {response.model || "Groq LLaMA 3.3 70B"}
-            </span>
-          </div>
-
-          <div className="text-sm text-[var(--text-primary)] leading-relaxed whitespace-pre-wrap">
-            {response.content}
-          </div>
-
-          {/* Grounding sources */}
-          {((response.grounding_sources || response.provenance_sources) && (response.grounding_sources || response.provenance_sources)!.length > 0) && (
-            <div className="pt-3 border-t border-[var(--border-default)]">
-              <p className="text-[11px] font-semibold text-[var(--text-muted)] uppercase tracking-wider mb-2">
-                Grounding Evidence Sources
-              </p>
-              <div className="flex flex-wrap gap-2">
-                {(response.grounding_sources || response.provenance_sources)!.map((src: string, i: number) => (
-                  <span
-                    key={i}
-                    className="text-[11px] px-2.5 py-1 rounded-md bg-[var(--bg-card)] text-[var(--text-secondary)] border border-[var(--border-default)] font-mono shadow-xs"
+      {/* Expandable Grounded Chat History with smooth height & opacity reveal */}
+      <div className="ws-expand-grid" data-open={visibleExchanges.length > 0}>
+        <div className="ws-expand-inner">
+          {visibleExchanges.length > 0 && (
+            <div className="space-y-3 pt-1">
+              {history.length > 1 && (
+                <div className="flex items-center justify-between text-[12.5px] text-[var(--ws-text-muted)]">
+                  <span>{history.length} grounded responses</span>
+                  <button
+                    type="button"
+                    onClick={() => setExpandedChat((prev) => !prev)}
+                    className="text-[var(--ws-accent-text)] hover:underline font-medium"
                   >
-                    {src}
-                  </span>
-                ))}
+                    {expandedChat ? "Collapse thread" : "Expand thread"}
+                  </button>
+                </div>
+              )}
+
+              <div
+                className={cn(
+                  "space-y-3",
+                  expandedChat && history.length > 1 && "max-h-[380px] overflow-y-auto pr-1"
+                )}
+              >
+                {visibleExchanges.map((item) => {
+                  const sources =
+                    item.response.grounding_sources || item.response.provenance_sources || [];
+                  const sourcesOpen = openSourcesId === item.id;
+
+                  return (
+                    <div
+                      key={item.id}
+                      data-testid="ai-response-card"
+                      className="ws-persona-swap rounded-xl border border-[var(--ws-border)] bg-[var(--ws-canvas)] p-4 space-y-3"
+                    >
+                      <div className="text-[12.5px] font-medium text-[var(--ws-text-muted)] pb-2 border-b border-[var(--ws-border-subtle)]">
+                        {item.question}
+                      </div>
+
+                      <div className="text-[14px] text-[var(--ws-text-primary)] leading-[1.6] whitespace-pre-wrap">
+                        {item.response.content}
+                      </div>
+
+                      {/* Collapsible Provenance Sources */}
+                      {sources.length > 0 && (
+                        <div className="pt-2 border-t border-[var(--ws-border-subtle)]">
+                          <button
+                            type="button"
+                            onClick={() => setOpenSourcesId(sourcesOpen ? null : item.id)}
+                            aria-expanded={sourcesOpen}
+                            className="inline-flex items-center gap-1 text-[12.5px] font-medium text-[var(--ws-text-muted)] hover:text-[var(--ws-text-primary)] transition-colors"
+                          >
+                            <span>Grounding sources ({sources.length})</span>
+                            <ChevronDownIcon
+                              size="xs"
+                              className={cn("transition-transform duration-150", sourcesOpen && "rotate-180")}
+                            />
+                          </button>
+                          <div className="ws-expand-grid" data-open={sourcesOpen}>
+                            <div className="ws-expand-inner">
+                              <div className="flex flex-wrap gap-1.5 mt-2">
+                                {sources.map((src, i) => (
+                                  <span
+                                    key={i}
+                                    className="text-[11.5px] font-mono px-2 py-0.5 rounded bg-[var(--ws-surface)] border border-[var(--ws-border)] text-[var(--ws-text-secondary)]"
+                                  >
+                                    {src}
+                                  </span>
+                                ))}
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Non-advisory Institutional Disclaimer */}
+                      <div className="flex items-start gap-1.5 text-[12px] text-[var(--ws-text-muted)] leading-relaxed">
+                        <ShieldIcon size="xs" className="mt-0.5 shrink-0 text-amber-500" />
+                        <span>
+                          {item.response.disclaimer ||
+                            "Grounded qualitative analysis for informational decision support only. Not investment or legal advice."}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             </div>
           )}
-
-          {/* Epistemic disclaimer */}
-          <div className="pt-2 text-[11px] text-[var(--text-muted)] italic bg-[var(--bg-card)] p-3 rounded-lg border border-[var(--border-subtle)] flex items-start gap-2">
-            <span className="text-[var(--color-warning)] mt-0.5" aria-hidden="true">
-              <ShieldIcon size="xs" />
-            </span>
-            <span>{response.disclaimer || "Institutional Disclaimer: AI-generated qualitative analysis for institutional research only. Does not constitute financial, investment, or legal advice."}</span>
-          </div>
         </div>
-      )}
-    </div>
+      </div>
+    </section>
   );
 }
 

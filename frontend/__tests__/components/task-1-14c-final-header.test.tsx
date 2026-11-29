@@ -289,4 +289,47 @@ describe("TASK 1.14C — TopNavbar Header Integration & Responsive Automation", 
     fireEvent.click(closeBtn);
     expect(screen.queryByRole("dialog", { name: /Mobile navigation/i })).not.toBeInTheDocument();
   });
+
+  it("hides liquid glass navbar with blur on scroll and reveals it only when back at the top", async () => {
+    const rafSpy = vi
+      .spyOn(window, "requestAnimationFrame")
+      .mockImplementation((cb: FrameRequestCallback) => {
+        cb(performance.now());
+        return 1;
+      });
+
+    try {
+      Object.defineProperty(window, "scrollY", { value: 0, writable: true, configurable: true });
+      render(<TopNavbar />);
+
+      const capsule = screen.getByTestId("liquid-app-navbar");
+      expect(capsule).toHaveAttribute("data-nav-hidden", "false");
+
+      // Scroll down past threshold (> 36px) -> navbar blurs out & hides
+      Object.defineProperty(window, "scrollY", { value: 180, writable: true, configurable: true });
+      fireEvent.scroll(window);
+
+      await waitFor(() => {
+        expect(capsule).toHaveAttribute("data-nav-hidden", "true");
+        expect(capsule).toHaveAttribute("data-scrolled", "true");
+      });
+
+      // Scrolling up mid-page (still > 24px) keeps navbar hidden
+      Object.defineProperty(window, "scrollY", { value: 120, writable: true, configurable: true });
+      fireEvent.scroll(window);
+
+      expect(capsule).toHaveAttribute("data-nav-hidden", "true");
+
+      // Reaching the top again (<= 24px) reveals navbar smoothly
+      Object.defineProperty(window, "scrollY", { value: 0, writable: true, configurable: true });
+      fireEvent.scroll(window);
+
+      await waitFor(() => {
+        expect(capsule).toHaveAttribute("data-nav-hidden", "false");
+      });
+    } finally {
+      rafSpy.mockRestore();
+      Object.defineProperty(window, "scrollY", { value: 0, writable: true, configurable: true });
+    }
+  });
 });

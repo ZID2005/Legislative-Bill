@@ -8,6 +8,8 @@
 .env
 .env.*
 !.env.example
+!.env.development.example
+!.env.local.example
 *.pem
 *.key
 *.pfx
@@ -85,7 +87,6 @@ dmypy.json
 # ---------------------------------------------------------------------------
 # Linting & formatting
 # ---------------------------------------------------------------------------
-.flake8
 .ruff_cache/
 
 # ---------------------------------------------------------------------------
@@ -252,10 +253,20 @@ scratch/
 *.pdf
 
 # ---------------------------------------------------------------------------
+# QA recordings & screenshots (large binaries — keep out of git)
+# ---------------------------------------------------------------------------
+docs/recordings/
+docs/screenshots/
+*.webm
+*.mp4
+*.mov
+
+# ---------------------------------------------------------------------------
 # IDE / Editor / Agent environments
 # ---------------------------------------------------------------------------
 .gemini/
-.agents/
+.agents/*
+!.agents/skills/
 .cursor/
 .claude/
 .windsurf/
@@ -294,7 +305,6 @@ scratch/
 .DS_Store
 .AppleDouble
 .LSOverride
-Icon
 ._*
 .DocumentRevisions-V100
 .fseventsd
@@ -323,7 +333,6 @@ $RECYCLE.BIN/
 # ---------------------------------------------------------------------------
 # Docker
 # ---------------------------------------------------------------------------
-.dockerignore
 docker-compose.override.yml
 
 # ---------------------------------------------------------------------------
@@ -332,7 +341,6 @@ docker-compose.override.yml
 .terraform/
 *.tfstate
 *.tfstate.*
-.terraform.lock.hcl
 
 # ---------------------------------------------------------------------------
 # Node.js / Frontend / Next.js

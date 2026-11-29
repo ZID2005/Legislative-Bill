@@ -96,7 +96,8 @@ describe("Task 1.15E — Minimal Numbered Progress Stepper (1 to 8)", () => {
 
     expect(s1.getAttribute("data-step-state")).toBe("active");
     expect(s2.getAttribute("data-step-state")).toBe("upcoming");
-    expect(screen.getByText("13%")).toBeDefined();
+    expect(screen.getByText(/Step 1 of 8/i)).toBeDefined();
+    expect(screen.queryByText("13%")).toBeNull();
   });
 
   it("Step 3 highlights positions 1-2 completed, position 3 active", () => {
@@ -111,7 +112,7 @@ describe("Task 1.15E — Minimal Numbered Progress Stepper (1 to 8)", () => {
     expect(s2.getAttribute("data-step-state")).toBe("completed");
     expect(s3.getAttribute("data-step-state")).toBe("active");
     expect(s4.getAttribute("data-step-state")).toBe("upcoming");
-    expect(screen.getByText("38%")).toBeDefined();
+    expect(screen.getByText(/Step 3 of 8/i)).toBeDefined();
   });
 
   it("Step 4 highlights positions 1-3 completed, position 4 active", () => {
@@ -124,7 +125,7 @@ describe("Task 1.15E — Minimal Numbered Progress Stepper (1 to 8)", () => {
     expect(s3.getAttribute("data-step-state")).toBe("completed");
     expect(s4.getAttribute("data-step-state")).toBe("active");
     expect(s5.getAttribute("data-step-state")).toBe("upcoming");
-    expect(screen.getByText("50%")).toBeDefined();
+    expect(screen.getByText(/Step 4 of 8/i)).toBeDefined();
   });
 
   it("Step 6 highlights positions 1-5 completed, position 6 active", () => {
@@ -137,10 +138,10 @@ describe("Task 1.15E — Minimal Numbered Progress Stepper (1 to 8)", () => {
     expect(s5.getAttribute("data-step-state")).toBe("completed");
     expect(s6.getAttribute("data-step-state")).toBe("active");
     expect(s7.getAttribute("data-step-state")).toBe("upcoming");
-    expect(screen.getByText("75%")).toBeDefined();
+    expect(screen.getByText(/Step 6 of 8/i)).toBeDefined();
   });
 
-  it("Step 8 highlights positions 1-7 completed, position 8 active", () => {
+  it("Step 8 highlights positions 1-7 completed, position 8 active without 100% badge", () => {
     render(<OnboardingConnectedStepper currentStep={8} totalSteps={8} />);
 
     const s7 = screen.getByTestId("step-indicator-7");
@@ -148,7 +149,8 @@ describe("Task 1.15E — Minimal Numbered Progress Stepper (1 to 8)", () => {
 
     expect(s7.getAttribute("data-step-state")).toBe("completed");
     expect(s8.getAttribute("data-step-state")).toBe("active");
-    expect(screen.getByText("100%")).toBeDefined();
+    expect(screen.getByText(/Step 8 of 8/i)).toBeDefined();
+    expect(screen.queryByText("100%")).toBeNull();
   });
 
   it("triggers onStepSelect / onPhaseSelect when clicking on a completed step", () => {

@@ -8,9 +8,14 @@ Fixtures defined here are automatically available in all test files.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
+
+# Task 1.20B-A3.1: config/settings.py fails closed when ENV is unset.
+# Pytest sessions explicitly opt into local development mode unless overridden.
+os.environ.setdefault("ENV", "development")
 
 
 @pytest.fixture(scope="session")

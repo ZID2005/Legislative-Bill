@@ -30,6 +30,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 
 from config.logging_config import get_logger
 from config.settings import settings
+from infrastructure.cache.provider import compute_token_fingerprint
 
 logger = get_logger(__name__)
 
@@ -102,8 +103,9 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
 
         auth = request.headers.get("Authorization")
         if auth and auth.startswith("Bearer "):
-            token = auth.split(" ", 1)[1][:16]
-            return f"auth:{token}"
+            raw_token = auth.split(" ", 1)[1].strip()
+            if raw_token:
+                return f"auth:{compute_token_fingerprint(raw_token, length=16)}"
 
         client_host = request.client.host if request.client else "unknown_ip"
         return f"ip:{client_host}"

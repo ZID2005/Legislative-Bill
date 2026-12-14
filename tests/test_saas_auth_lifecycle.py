@@ -84,7 +84,12 @@ def test_login_and_me_lifecycle(client: TestClient):
 
 def test_production_auth_provider_rejects_unauthenticated_headers():
     """Verify ProductionAuthProvider strictly requires Bearer token and rejects raw headers."""
-    prod_provider = ProductionAuthProvider(secret_key="test_secret_prod_key")
+    prod_secret = "test_secret_prod_key_minimum_32_bytes_ok!"
+    prod_provider = ProductionAuthProvider(
+        secret_key=prod_secret,
+        oidc_issuer="legis_saas_auth_engine",
+        oidc_audience="seance-test-api",
+    )
     reset_auth_provider_for_testing(prod_provider)
 
     try:
@@ -103,11 +108,14 @@ def test_production_auth_provider_rejects_unauthenticated_headers():
         )
         assert r_malformed.status_code == 401
 
-        # 3. Request with valid production session token succeeds
+        # 3. Request with valid production session token signed with provider secret succeeds
         valid_token = create_session_token(
             user_id="prod_alice",
             tenant_id="prod_tenant",
             role="MEMBER",
+            secret_key=prod_secret,
+            issuer="legis_saas_auth_engine",
+            audience="seance-test-api",
         )
         r_valid = test_client.get(
             "/api/v1/auth/me",

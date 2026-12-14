@@ -87,8 +87,8 @@ export const WORKSPACE_PERSONA_VIEWS: Record<CanonicalPersona, WorkspacePersonaV
     tagline: "Track relevant regulations, compliance obligations, state enactments, and operational impact.",
     primaryAction: {
       label: "Compliance Monitor",
-      href: "/monitoring",
-      description: "Monitor live Parliamentary and State legislative updates",
+      href: "/latest-bills",
+      description: "Track newly introduced Parliamentary and State legislative updates",
     },
     developmentsHeading: "Important Developments",
     developmentsSubtitle: "Central and State legislation shaping regulatory obligations, licensing, and sector rules.",

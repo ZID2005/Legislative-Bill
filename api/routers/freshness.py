@@ -68,10 +68,13 @@ def get_dataset_freshness(
     as_of = datetime.now(timezone.utc).isoformat()
     datasets: list[FreshnessItem] = []
 
+    # Reload registry runtime state to capture live syncs
+    registry.reload()
+
     # 1. State Bills (AP, KA, KL, TS)
     state_sources = registry.get_state_sources(enabled_only=True)
-    state_successes = [s.last_success_at for s in state_sources if s.last_success_at]
-    state_checks = [s.last_checked_at for s in state_sources if s.last_checked_at]
+    state_successes = [s.last_live_success_at for s in state_sources if s.last_live_success_at]
+    state_checks = [s.last_live_checked_at or s.last_checked_at for s in state_sources if (s.last_live_checked_at or s.last_checked_at)]
     latest_state_success = max(state_successes) if state_successes else None
     latest_state_check = max(state_checks) if state_checks else None
     state_status = _classify_freshness(latest_state_success, latest_state_check)
@@ -86,15 +89,15 @@ def get_dataset_freshness(
             cadence="Bi-daily (48-hour cycle) / session-driven",
             last_successful_update=latest_state_success,
             last_checked_at=latest_state_check,
-            provenance_summary="44 official gazette and assembly PDFs across 4 pilot states; validated against live portal responses.",
+            provenance_summary="44 pilot state baseline acts + live state discovery records; validated against official portal checks.",
         )
     )
 
     # 2. Central Bills
     central_sources = registry.get_central_sources(enabled_only=True)
-    c_successes = [s.last_success_at for s in central_sources if s.last_success_at]
-    c_checks = [s.last_checked_at for s in central_sources if s.last_checked_at]
-    latest_c_success = max(c_successes) if c_successes else "2026-09-20T07:08:36Z"
+    c_successes = [s.last_live_success_at for s in central_sources if s.last_live_success_at]
+    c_checks = [s.last_live_checked_at or s.last_checked_at for s in central_sources if (s.last_live_checked_at or s.last_checked_at)]
+    latest_c_success = max(c_successes) if c_successes else None
     latest_c_check = max(c_checks) if c_checks else None
     central_status = _classify_freshness(latest_c_success, latest_c_check)
 

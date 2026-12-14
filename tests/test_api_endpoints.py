@@ -325,20 +325,41 @@ def test_global_search() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_monitoring_status_and_runs() -> None:
-    resp = client.get("/api/v1/monitoring/status")
-    assert resp.status_code == 200
-    status = resp.json()
-    assert "system_status" in status
-    assert "total_sources" in status
+def test_monitoring_status_and_runs(tmp_path) -> None:
+    from api.auth.provider import create_session_token
+    from api.dependencies import get_audit_log_repository
+    from storage.audit_log_repository import AuditLogRepository
 
-    resp_runs = client.get("/api/v1/monitoring/runs")
-    assert resp_runs.status_code == 200
-    assert isinstance(resp_runs.json(), list)
+    iso_audit = AuditLogRepository(root_dir=tmp_path / "audit")
+    app.dependency_overrides[get_audit_log_repository] = lambda: iso_audit
+    tok_admin = create_session_token(
+        user_id="api_admin_test",
+        tenant_id="tenant_alpha",
+        role="ADMIN",
+    )
+    h_admin = {"Authorization": f"Bearer {tok_admin}"}
 
-    resp_events = client.get("/api/v1/monitoring/events")
-    assert resp_events.status_code == 200
-    assert isinstance(resp_events.json(), list)
+    try:
+        # Unauthenticated calls fail closed with 401
+        assert client.get("/api/v1/monitoring/status").status_code == 401
+        assert client.get("/api/v1/monitoring/runs").status_code == 401
+        assert client.get("/api/v1/monitoring/events").status_code == 401
+
+        resp = client.get("/api/v1/monitoring/status", headers=h_admin)
+        assert resp.status_code == 200
+        status = resp.json()
+        assert "system_status" in status
+        assert "total_sources" in status
+
+        resp_runs = client.get("/api/v1/monitoring/runs", headers=h_admin)
+        assert resp_runs.status_code == 200
+        assert isinstance(resp_runs.json(), list)
+
+        resp_events = client.get("/api/v1/monitoring/events", headers=h_admin)
+        assert resp_events.status_code == 200
+        assert isinstance(resp_events.json(), list)
+    finally:
+        app.dependency_overrides.pop(get_audit_log_repository, None)
 
 
 # ---------------------------------------------------------------------------

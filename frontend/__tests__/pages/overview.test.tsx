@@ -48,6 +48,7 @@ vi.mock("@/lib/api/companies", () => ({
 vi.mock("@/lib/api/monitoring", () => ({
   monitoringApi: {
     getStatus: vi.fn(),
+    getFreshness: vi.fn(),
   },
 }));
 
@@ -64,6 +65,7 @@ const mockListBills = billsApi.listBills as ReturnType<typeof vi.fn>;
 const mockListPredictions = predictionsApi.listPredictions as ReturnType<typeof vi.fn>;
 const mockListCompanies = companiesApi.listCompanies as ReturnType<typeof vi.fn>;
 const mockGetMonitoringStatus = monitoringApi.getStatus as ReturnType<typeof vi.fn>;
+const mockGetFreshness = monitoringApi.getFreshness as ReturnType<typeof vi.fn>;
 
 const mockCoverageData = {
   central: {
@@ -205,6 +207,17 @@ describe("Overview Page", () => {
     mockListPredictions.mockResolvedValue(mockPredictionsData);
     mockListCompanies.mockResolvedValue(mockCompaniesData);
     mockGetMonitoringStatus.mockResolvedValue(mockMonitoringStatus);
+    mockGetFreshness.mockResolvedValue({
+      overall_status: "LIVE",
+      as_of: "2026-09-19T06:00:00Z",
+      timestamp: "2026-09-19T06:00:00Z",
+      total_datasets: 9,
+      live_count: 8,
+      recent_count: 0,
+      stale_count: 0,
+      not_available_count: 1,
+      datasets: [],
+    });
   });
 
   it("shows loading state when coverage is being fetched", () => {

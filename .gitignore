@@ -11,6 +11,8 @@
 !.env.development.example
 !.env.local.example
 *.pem
+# Public WebPKI intermediate CA certs only (non-secret; documented in config/certs/MANIFEST.json)
+!config/certs/verified_intermediates.pem
 *.key
 *.pfx
 *.p12
@@ -168,6 +170,8 @@ storage/ai_usage/*
 !storage/ai_usage/.gitkeep
 storage/live_knowledge/*
 !storage/live_knowledge/.gitkeep
+storage/backups/*
+!storage/backups/.gitkeep
 
 # Keep catalog & base gitkeep
 !data/.gitkeep
@@ -366,4 +370,5 @@ yarn-error.log*
 frontend/.env.local
 frontend/.env.*.local
 !frontend/.env.example
+!frontend/.env.local.example
 

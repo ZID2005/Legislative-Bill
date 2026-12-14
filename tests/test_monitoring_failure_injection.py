@@ -64,8 +64,23 @@ def monitoring_repo(tmp_storage_root):
 
 
 @pytest.fixture
-def update_processor(monitoring_repo):
-    return UpdateProcessor(monitoring_repo=monitoring_repo)
+def isolated_registry(tmp_storage_root):
+    return MonitoringSourceRegistry(state_path=tmp_storage_root / "source_registry_state.json")
+
+
+@pytest.fixture
+def isolated_live_repo(tmp_storage_root):
+    from storage.live_knowledge_repository import LiveKnowledgeRepository
+
+    return LiveKnowledgeRepository(storage_dir=tmp_storage_root / "live_storage")
+
+
+@pytest.fixture
+def update_processor(monitoring_repo, isolated_live_repo):
+    return UpdateProcessor(
+        monitoring_repo=monitoring_repo,
+        live_knowledge_repo=isolated_live_repo,
+    )
 
 
 @pytest.fixture
@@ -89,7 +104,7 @@ def sample_known_state_bills():
 # ---------------------------------------------------------------------------
 
 
-def test_failure_injection_source_timeout(tmp_storage_root):
+def test_failure_injection_source_timeout(tmp_storage_root, isolated_registry, update_processor):
     """Source timeout must be captured as a failure, isolated, without crashing runner."""
     def timeout_snapshot():
         import socket
@@ -97,7 +112,9 @@ def test_failure_injection_source_timeout(tmp_storage_root):
 
     repo = MonitoringRepository(monitoring_root=tmp_storage_root)
     runner = MonitoringRunner(
+        source_registry=isolated_registry,
         monitoring_repo=repo,
+        update_processor=update_processor,
         source_overrides={"state_andhra_pradesh": timeout_snapshot},
         max_retries=1,
     )
@@ -117,7 +134,7 @@ def test_failure_injection_source_timeout(tmp_storage_root):
 # ---------------------------------------------------------------------------
 
 
-def test_failure_injection_http_404(tmp_storage_root):
+def test_failure_injection_http_404(tmp_storage_root, isolated_registry, update_processor):
     """HTTP 404 Not Found must record error event and not create false bill."""
     def not_found_snapshot():
         import urllib.error
@@ -125,7 +142,9 @@ def test_failure_injection_http_404(tmp_storage_root):
 
     repo = MonitoringRepository(monitoring_root=tmp_storage_root)
     runner = MonitoringRunner(
+        source_registry=isolated_registry,
         monitoring_repo=repo,
+        update_processor=update_processor,
         source_overrides={"state_andhra_pradesh": not_found_snapshot},
         max_retries=0,
     )
@@ -141,7 +160,7 @@ def test_failure_injection_http_404(tmp_storage_root):
 # ---------------------------------------------------------------------------
 
 
-def test_failure_injection_http_500(tmp_storage_root):
+def test_failure_injection_http_500(tmp_storage_root, isolated_registry, update_processor):
     """HTTP 500 must trigger retry and fail safely without crashing."""
     attempt_count = 0
 
@@ -153,7 +172,9 @@ def test_failure_injection_http_500(tmp_storage_root):
 
     repo = MonitoringRepository(monitoring_root=tmp_storage_root)
     runner = MonitoringRunner(
+        source_registry=isolated_registry,
         monitoring_repo=repo,
+        update_processor=update_processor,
         source_overrides={"state_karnataka": server_error_snapshot},
         max_retries=2,
     )
@@ -288,7 +309,7 @@ def test_failure_injection_changed_document_creates_version_not_new_bill(update_
 # ---------------------------------------------------------------------------
 
 
-def test_failure_injection_unavailable_source(tmp_storage_root):
+def test_failure_injection_unavailable_source(tmp_storage_root, isolated_registry, update_processor):
     """A completely unreachable source (DNS fail) must record status FAILED safely."""
     def dns_fail_snapshot():
         import socket
@@ -296,7 +317,9 @@ def test_failure_injection_unavailable_source(tmp_storage_root):
 
     repo = MonitoringRepository(monitoring_root=tmp_storage_root)
     runner = MonitoringRunner(
+        source_registry=isolated_registry,
         monitoring_repo=repo,
+        update_processor=update_processor,
         source_overrides={"central_lok_sabha": dns_fail_snapshot},
         max_retries=0,
     )
@@ -311,14 +334,16 @@ def test_failure_injection_unavailable_source(tmp_storage_root):
 # ---------------------------------------------------------------------------
 
 
-def test_failure_injection_parser_exception(tmp_storage_root):
+def test_failure_injection_parser_exception(tmp_storage_root, isolated_registry, update_processor):
     """Parser schema mismatch or unhandled exception must be trapped as a source error."""
     def corrupt_parser_snapshot():
         raise KeyError("Expected 'bill_table' key in parsed response but found None")
 
     repo = MonitoringRepository(monitoring_root=tmp_storage_root)
     runner = MonitoringRunner(
+        source_registry=isolated_registry,
         monitoring_repo=repo,
+        update_processor=update_processor,
         source_overrides={"state_kerala": corrupt_parser_snapshot},
         max_retries=0,
     )

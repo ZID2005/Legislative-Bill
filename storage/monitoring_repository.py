@@ -52,9 +52,11 @@ class MonitoringRepository:
         self._runs_dir = self._root / "monitoring_runs"
         self._events_dir = self._root / "change_events"
         self._versions_dir = self._root / "bill_versions"
+        self._overlays_dir = self._root / "baseline_overlays"
         ensure_dir(self._runs_dir)
         ensure_dir(self._events_dir)
         ensure_dir(self._versions_dir)
+        ensure_dir(self._overlays_dir)
 
         # In-memory deduplication indices
         self._seen_event_ids: set[str] = self._load_seen_event_ids()
@@ -208,6 +210,57 @@ class MonitoringRepository:
             except Exception:
                 pass
         return versions
+
+    # ------------------------------------------------------------------
+    # Frozen-Baseline Live Overlays (Task 1.20B-A C-3 Idempotency)
+    # ------------------------------------------------------------------
+
+    def load_baseline_overlay(self, bill_id: str) -> dict[str, Any]:
+        """
+        Load observed live-monitoring field updates for a frozen baseline bill
+        without modifying any frozen baseline file on disk.
+        """
+        if not bill_id:
+            return {}
+        path = self._overlays_dir / f"{_safe_dirname(bill_id)}.json"
+        if not path.is_file():
+            return {}
+        try:
+            with open(path, "r", encoding="utf-8") as fh:
+                data = json.load(fh)
+            return data if isinstance(data, dict) else {}
+        except Exception as e:
+            logger.warning("Failed to load baseline overlay for %s: %s", bill_id, e)
+            return {}
+
+    def update_baseline_overlay(
+        self,
+        bill_id: str,
+        field_name: Optional[str],
+        new_value: Any,
+        *,
+        source_id: Optional[str] = None,
+    ) -> None:
+        """
+        Persist an observed field update for a frozen baseline bill in
+        ``storage/monitoring/baseline_overlays/`` so subsequent identical syncs
+        are strictly idempotent (zero phantom diffs) while frozen baseline files
+        remain byte-for-byte unchanged.
+        """
+        if not bill_id or not field_name or new_value is None:
+            return
+        ensure_dir(self._overlays_dir)
+        path = self._overlays_dir / f"{_safe_dirname(bill_id)}.json"
+        overlay = self.load_baseline_overlay(bill_id)
+        overlay[field_name] = new_value
+        overlay["_updated_at"] = datetime.now(timezone.utc).isoformat()
+        if source_id:
+            overlay["_last_source_id"] = source_id
+        try:
+            with open(path, "w", encoding="utf-8") as fh:
+                json.dump(overlay, fh, indent=2, default=str)
+        except Exception as e:
+            logger.error("Failed to save baseline overlay for %s: %s", bill_id, e)
 
     # ------------------------------------------------------------------
     # Deduplication helpers

@@ -314,7 +314,12 @@ def test_auth_provider_status_reporting():
 
 def test_production_auth_provider_strict_token_and_revocation():
     """Verify ProductionAuthProvider strictly validates token structure and revocation."""
-    provider = ProductionAuthProvider()
+    prod_secret = "infra_test_prod_secret_key_32_bytes_ok!"
+    provider = ProductionAuthProvider(
+        secret_key=prod_secret,
+        oidc_issuer="legis_saas_auth_engine",
+        oidc_audience="seance-test-api",
+    )
 
     # 1. Missing header must fail
     with pytest.raises(UnauthorizedError) as exc_info:
@@ -322,7 +327,14 @@ def test_production_auth_provider_strict_token_and_revocation():
     assert exc_info.value.code == "AUTH_REQUIRED"
 
     # 2. Valid token creates user context
-    token = create_session_token(user_id="alice", tenant_id="corp_1", role="ADMIN")
+    token = create_session_token(
+        user_id="alice",
+        tenant_id="corp_1",
+        role="ADMIN",
+        secret_key=prod_secret,
+        issuer="legis_saas_auth_engine",
+        audience="seance-test-api",
+    )
     user = provider.authenticate(authorization=f"Bearer {token}")
     assert user.user_id == "alice"
     assert user.tenant_id == "corp_1"

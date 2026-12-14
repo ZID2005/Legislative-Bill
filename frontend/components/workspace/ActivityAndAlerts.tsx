@@ -256,10 +256,10 @@ export function ActivityAndAlerts({
           </p>
           <div className="pt-1 flex items-center justify-center gap-3">
             <Link
-              href="/live-discovery"
+              href="/latest-bills"
               className="text-[13px] font-medium text-[var(--ws-accent-text)] hover:underline"
             >
-              View live intake →
+              Explore latest developments →
             </Link>
           </div>
         </div>

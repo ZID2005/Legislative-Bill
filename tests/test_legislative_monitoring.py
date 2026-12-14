@@ -1079,15 +1079,20 @@ class TestProductionDataProtection:
         except Exception:
             pass  # Repository access issues are acceptable in test isolation
 
-    def test_monitoring_does_not_modify_training_data(self):
-        """Update processor never writes to the training/ML dataset."""
+    def test_monitoring_does_not_modify_training_data(self, tmp_path):
+        """Update processor never writes to the training/ML dataset (isolated storage)."""
         from services.monitoring.update_processor import UpdateProcessor
         from schemas.monitoring import ChangeEvent, ChangeEventType
+        from storage.live_knowledge_repository import LiveKnowledgeRepository
 
-        # Create a mock monitoring repo
+        # Create a mock monitoring repo + isolated tmp_path LiveKnowledgeRepository
         mock_repo = MagicMock()
+        isolated_live_repo = LiveKnowledgeRepository(storage_dir=tmp_path / "live_storage")
 
-        processor = UpdateProcessor(monitoring_repo=mock_repo)
+        processor = UpdateProcessor(
+            monitoring_repo=mock_repo,
+            live_knowledge_repo=isolated_live_repo,
+        )
 
         event = ChangeEvent(
             bill_id="test-central-bill",
@@ -1102,8 +1107,8 @@ class TestProductionDataProtection:
         assert not any("training" in a for a in actions)
         assert not any("prediction" in a for a in actions)
 
-    def test_monitoring_does_not_modify_backtesting_data(self):
-        """Monitoring pipeline never touches backtesting records."""
+    def test_monitoring_does_not_modify_backtesting_data(self, tmp_path):
+        """Monitoring pipeline never touches backtesting records (isolated storage)."""
         from storage.backtest_repository import BacktestRepository
 
         repo = BacktestRepository()
@@ -1112,12 +1117,17 @@ class TestProductionDataProtection:
         except Exception:
             before_count = 0
 
-        # Run monitoring with empty snapshots (no changes)
+        # Run monitoring with empty snapshots (no changes) in isolated live storage
         from services.monitoring.update_processor import UpdateProcessor
         from schemas.monitoring import ChangeEvent, ChangeEventType
+        from storage.live_knowledge_repository import LiveKnowledgeRepository
 
         mock_monitoring_repo = MagicMock()
-        processor = UpdateProcessor(monitoring_repo=mock_monitoring_repo)
+        isolated_live_repo = LiveKnowledgeRepository(storage_dir=tmp_path / "live_storage")
+        processor = UpdateProcessor(
+            monitoring_repo=mock_monitoring_repo,
+            live_knowledge_repo=isolated_live_repo,
+        )
         event = ChangeEvent(
             bill_id="test-bill",
             event_type=ChangeEventType.STATUS_CHANGED,

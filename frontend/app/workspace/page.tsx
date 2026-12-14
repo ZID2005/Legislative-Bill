@@ -442,8 +442,8 @@ export function WorkspacePage() {
               <Link href="/bills/compare" className="hover:text-[var(--ws-text-primary)] transition-colors">
                 Compare Bills
               </Link>
-              <Link href="/monitoring" className="hover:text-[var(--ws-text-primary)] transition-colors">
-                Monitoring Center
+              <Link href="/latest-bills" className="hover:text-[var(--ws-text-primary)] transition-colors">
+                Latest Developments
               </Link>
               <Link href="/coverage" className="hover:text-[var(--ws-text-primary)] transition-colors">
                 Coverage Audit

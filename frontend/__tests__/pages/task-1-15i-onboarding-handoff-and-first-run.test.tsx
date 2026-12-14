@@ -231,7 +231,7 @@ describe("Task 1.15I — Onboarding-to-Platform Handoff & First-Run Experience",
       expect(screen.getByTestId("hero-org-badge")).toHaveTextContent("Tata Enterprise Compliance");
       expect(screen.getByTestId("hero-persona-badge")).toHaveTextContent("Business Owner");
       expect(screen.getByTestId("hero-headline")).toHaveTextContent(/Corporate Governance & Regulatory Compliance/i);
-      expect(screen.getByText("Legislative Monitoring Center")).toBeDefined();
+      expect(screen.getByText("Latest Legislative Developments")).toBeDefined();
       expect(screen.getByText("State Assembly Enactments")).toBeDefined();
     });
 

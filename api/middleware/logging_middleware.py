@@ -38,8 +38,9 @@ class LoggingMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next: Callable) -> Response:
         start_time = time.perf_counter()
 
-        # 1. Request ID resolution
+        # 1. Request ID resolution & propagation for downstream audit correlation
         request_id = request.headers.get("X-Request-ID") or str(uuid.uuid4())
+        request.state.request_id = request_id
 
         # 2. Extract safe tenant identifier (pseudonymous hash if present)
         raw_tenant = request.headers.get("X-Tenant-ID", "anonymous")

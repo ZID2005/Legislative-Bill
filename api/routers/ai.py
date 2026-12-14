@@ -13,24 +13,27 @@ from __future__ import annotations
 
 import time
 from typing import Any, Optional
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Header, Query, Request
 
 from api.dependencies import (
     CurrentUser,
     get_ai_explanation_service,
     get_ai_usage_service,
+    get_audit_log_repository,
     get_current_user,
     get_monitoring_repository,
     get_monitoring_runner,
     get_portfolio_repository,
     get_watchlist_service,
+    require_monitoring_admin,
 )
-from api.errors import BadRequestError, ForbiddenError, NotFoundError
+from api.errors import BadRequestError, ForbiddenError, NotFoundError, UnauthorizedError
 from api.schemas import AIChatRequest, AIAskRequest, AIAskResponse
 from config.logging_config import get_logger
 from services.ai.ai_explanation_service import AIExplanationResult, AIExplanationService
 from services.ai_usage_service import AIUsageService
 from services.watchlist_service import WatchlistService
+from storage.audit_log_repository import AuditLogRepository
 from storage.monitoring_repository import MonitoringRepository
 from storage.portfolio_repository import PortfolioRepository
 from services.monitoring.monitoring_runner import MonitoringRunner
@@ -328,11 +331,17 @@ def _ask_portfolio_ai(
 @router.post("/ask", response_model=AIAskResponse)
 def ask_ai(
     request: AIAskRequest,
+    http_request: Request,
+    authorization: Optional[str] = Header(None, alias="Authorization"),
+    x_tenant_id: Optional[str] = Header(None, alias="X-Tenant-ID"),
+    x_user_id: Optional[str] = Header(None, alias="X-User-ID"),
     current_user: CurrentUser = Depends(get_current_user),
     ai_service: AIExplanationService = Depends(get_ai_explanation_service),
     usage_service: AIUsageService = Depends(get_ai_usage_service),
     watchlist_service: WatchlistService = Depends(get_watchlist_service),
     portfolio_repo: PortfolioRepository = Depends(get_portfolio_repository),
+    audit_repo: AuditLogRepository = Depends(get_audit_log_repository),
+    monitoring_runner: MonitoringRunner = Depends(get_monitoring_runner),
 ) -> AIAskResponse:
     """
     Grounded question answering against legislative bill, corporate intelligence, portfolio, or workspace context.
@@ -355,6 +364,17 @@ def ask_ai(
         ctx_type = (request.context_type or "general").lower().strip()
         context_id = request.context_id or ""
     persona = request.persona.upper().strip()
+
+    # Fail-closed RBAC: operational monitoring AI context requires verified ADMIN or OWNER JWT
+    if ctx_type == "monitoring":
+        current_user = require_monitoring_admin(
+            request=http_request,
+            authorization=authorization,
+            x_tenant_id=x_tenant_id,
+            x_user_id=x_user_id,
+            audit_repo=audit_repo,
+            monitoring_runner=monitoring_runner,
+        )
 
     try:
         if ctx_type == "company":
@@ -478,7 +498,7 @@ def ask_ai(
             latency_ms=latency_ms,
         )
 
-    except (BadRequestError, ForbiddenError, NotFoundError):
+    except (BadRequestError, UnauthorizedError, ForbiddenError, NotFoundError):
         raise
     except Exception as e:
         latency_ms = (time.perf_counter() - start_time) * 1000.0
@@ -515,11 +535,17 @@ def ask_ai(
 @router.post("/chat", response_model=AIAskResponse)
 def chat_ai(
     request: AIChatRequest,
+    http_request: Request,
+    authorization: Optional[str] = Header(None, alias="Authorization"),
+    x_tenant_id: Optional[str] = Header(None, alias="X-Tenant-ID"),
+    x_user_id: Optional[str] = Header(None, alias="X-User-ID"),
     current_user: CurrentUser = Depends(get_current_user),
     ai_service: AIExplanationService = Depends(get_ai_explanation_service),
     usage_service: AIUsageService = Depends(get_ai_usage_service),
     watchlist_service: WatchlistService = Depends(get_watchlist_service),
     portfolio_repo: PortfolioRepository = Depends(get_portfolio_repository),
+    audit_repo: AuditLogRepository = Depends(get_audit_log_repository),
+    monitoring_runner: MonitoringRunner = Depends(get_monitoring_runner),
 ) -> AIAskResponse:
     """
     Conversational research chat assistant endpoint alias grounded in application intelligence.
@@ -535,11 +561,17 @@ def chat_ai(
     )
     return ask_ai(
         request=ask_req,
+        http_request=http_request,
+        authorization=authorization,
+        x_tenant_id=x_tenant_id,
+        x_user_id=x_user_id,
         current_user=current_user,
         ai_service=ai_service,
         usage_service=usage_service,
         watchlist_service=watchlist_service,
         portfolio_repo=portfolio_repo,
+        audit_repo=audit_repo,
+        monitoring_runner=monitoring_runner,
     )
 
 

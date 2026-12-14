@@ -13,10 +13,15 @@
 
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
+import { authApi } from "@/lib/api/auth";
+import {
+  isVerifiedAdminSession,
+  onAuthSessionChange,
+} from "@/lib/auth/session";
 import { SeanceBrand } from "@/components/brand/SeanceBrand";
 import { BrandEmblem } from "@/components/brand/BrandEmblem";
 import {
@@ -27,6 +32,8 @@ import {
   OverviewIcon,
   ExplorerIcon,
   BillsIcon,
+  LatestBillsIcon,
+  FeedIcon,
   CompaniesIcon,
   IndustriesIcon,
   SectorsIcon,
@@ -70,6 +77,7 @@ const NAV_SECTIONS: NavSection[] = [
       { label: "Overview", href: "/overview", icon: OverviewIcon, description: "Platform KPIs & coverage" },
       { label: "Explorer", href: "/explorer", icon: ExplorerIcon, description: "Unified legislative discovery" },
       { label: "Bills", href: "/bills", icon: BillsIcon, description: "Central & State legislation" },
+      { label: "Latest Developments", href: "/latest-bills", icon: LatestBillsIcon, description: "Recently introduced bills" },
       { label: "Companies", href: "/companies", icon: CompaniesIcon, description: "Corporate intelligence universe" },
       { label: "Industries", href: "/industries", icon: IndustriesIcon, description: "Industry classification" },
       { label: "Sectors", href: "/sectors", icon: SectorsIcon, description: "Economic sector taxonomy" },
@@ -85,9 +93,8 @@ const NAV_SECTIONS: NavSection[] = [
     ],
   },
   {
-    section: "MONITOR",
+    section: "COVERAGE",
     items: [
-      { label: "Legislative Monitoring", href: "/monitoring", icon: MonitoringIcon, description: "Legislative source tracking" },
       { label: "Coverage", href: "/coverage", icon: CoverageIcon, description: "Platform coverage metrics" },
     ],
   },
@@ -105,9 +112,46 @@ const NAV_SECTIONS: NavSection[] = [
   },
 ];
 
+const ADMIN_NAV_SECTION: NavSection = {
+  section: "ADMINISTRATION",
+  items: [
+    { label: "Live Intake Feed", href: "/live-discovery", icon: FeedIcon, badge: "ADMIN", description: "Operational legislative intake stream" },
+    { label: "Legislative Monitoring", href: "/monitoring", icon: MonitoringIcon, badge: "OPS", description: "Operational source surveillance" },
+  ],
+};
+
 export function Sidebar() {
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(false);
+  const [isVerifiedAdmin, setIsVerifiedAdmin] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    const sync = () => {
+      authApi
+        .getMe()
+        .then((user) => {
+          if (!cancelled) {
+            setIsVerifiedAdmin(isVerifiedAdminSession(user));
+          }
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setIsVerifiedAdmin(false);
+          }
+        });
+    };
+    sync();
+    const unsubscribe = onAuthSessionChange(sync);
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, []);
+
+  const visibleSections = isVerifiedAdmin
+    ? [...NAV_SECTIONS, ADMIN_NAV_SECTION]
+    : NAV_SECTIONS;
 
   return (
     <aside
@@ -142,7 +186,7 @@ export function Sidebar() {
 
       {/* Navigation */}
       <nav className="flex-1 overflow-y-auto py-3 px-2 space-y-4">
-        {NAV_SECTIONS.map((section) => (
+        {visibleSections.map((section) => (
           <div key={section.section}>
             {!collapsed && (
               <p className="px-2.5 pb-1 text-[9px] font-bold text-[var(--text-muted)] uppercase tracking-[0.15em]">

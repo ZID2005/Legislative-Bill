@@ -126,14 +126,17 @@ class StateDocumentDownloader:
         retries = 0
         current_delay = 1.0
 
-        # State legislature portals often use custom SSL/TLS configurations
+        # Strict TLS verification (Task 1.20B-A C-1): fail closed with full chain validation
+        from services.monitoring.tls_policy import build_strict_tls_context
+
+        strict_tls_ctx = build_strict_tls_context()
         while retries < self.max_retries:
             try:
                 dest_path.parent.mkdir(parents=True, exist_ok=True)
                 async with httpx.AsyncClient(
                     timeout=self.timeout,
                     follow_redirects=True,
-                    verify=False,  # Allow state government portals with self-signed / expired chains
+                    verify=strict_tls_ctx,
                 ) as client:
                     async with client.stream("GET", document_url, headers=headers) as response:
                         response.raise_for_status()

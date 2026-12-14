@@ -1,0 +1,100 @@
+{
+  "schema_version": "1.0",
+  "task": "TASK 1.20B-A (C-3)",
+  "description": "Auditable legislative identity reconciliation and alias registry. Preserves frozen baseline docs/production_baseline.json and historical records byte-for-byte while reconciling misnumbered historical identifiers against official legislature records.",
+  "frozen_baseline_sha256": "50ae76039bccf2e4a671cf2ae915889e490b17404db6eb2e49e7965ecd6400b7",
+  "historical_errata": [
+    {
+      "reconciliation_id": "REC-TS-2026-001",
+      "historical_bill_id": "telangana-vs-bill-1-2026",
+      "canonical_bill_id": "telangana-vs-bill-20-2026",
+      "aliases": [
+        "telangana-vs-bill-1-2026",
+        "telangana-vs-bill-20-2026"
+      ],
+      "jurisdiction": "state",
+      "state": "Telangana",
+      "chamber": "vidhan_sabha",
+      "official_title": "The Telangana Hate Speech and Hate Crimes (Prevention) Bill, 2026",
+      "baseline_recorded_bill_number": "L.A. Bill No. 1 of 2026",
+      "corrected_bill_number": "L.A. BILL NO.20 OF 2026",
+      "corrected_bill_number_digits": "20",
+      "corrected_year": 2026,
+      "corrected_act_number": null,
+      "corrected_introduction_date": "2026-03-29",
+      "corrected_passage_date": null,
+      "corrected_assent_date": null,
+      "corrected_gazette_date": null,
+      "corrected_status": "introduced",
+      "corrected_source_url": "https://legislature.telangana.gov.in/billsActs",
+      "disavowed_bill_numbers": [
+        {
+          "bill_number_digits": "1",
+          "year": 2026
+        }
+      ],
+      "authoritative_source": "https://legislature.telangana.gov.in/billsActs (Row 9, verified over strict TLS 2026-11-30)",
+      "reason": "Frozen historical baseline record telangana-vs-bill-1-2026 erroneously stored L.A. Bill No. 1 of 2026 and introduction_date 2026-03-02 for The Telangana Hate Speech and Hate Crimes (Prevention) Bill, 2026. The official Telangana Legislature billsActs table identifies this measure as L.A. BILL NO. 20 OF 2026 introduced on 2026-03-29. Original frozen baseline file is preserved unchanged; canonical identity and disavowal of Bill No. 1 are enforced through this reconciliation layer."
+    },
+    {
+      "reconciliation_id": "REC-TS-2026-002",
+      "historical_bill_id": "telangana-vs-bill-2-2026",
+      "canonical_bill_id": "telangana-vs-bill-16-2026",
+      "aliases": [
+        "telangana-vs-bill-2-2026",
+        "telangana-vs-bill-16-2026"
+      ],
+      "jurisdiction": "state",
+      "state": "Telangana",
+      "chamber": "vidhan_sabha",
+      "official_title": "The Telangana Goods and Services Tax (Second Amendment) Bill, 2026",
+      "baseline_recorded_bill_number": "L.A. Bill No. 2 of 2026",
+      "corrected_bill_number": "L. A. BILL. NO.16 OF 2026",
+      "corrected_bill_number_digits": "16",
+      "corrected_year": 2026,
+      "corrected_act_number": "Act No. 17 of 2026",
+      "corrected_introduction_date": "2026-03-25",
+      "corrected_passage_date": "2026-03-30",
+      "corrected_assent_date": "2026-04-18",
+      "corrected_gazette_date": "2026-04-22",
+      "corrected_status": "notified",
+      "corrected_source_url": "https://legislature.telangana.gov.in/billsActs",
+      "disavowed_bill_numbers": [
+        {
+          "bill_number_digits": "2",
+          "year": 2026
+        }
+      ],
+      "authoritative_source": "https://legislature.telangana.gov.in/billsActs (Row 13, verified over strict TLS 2026-11-30)",
+      "reason": "Frozen historical baseline record telangana-vs-bill-2-2026 erroneously stored L.A. Bill No. 2 of 2026, introduction_date 2026-03-04, and status passed_both for The Telangana Goods and Services Tax (Second Amendment) Bill, 2026. The official Telangana Legislature billsActs table identifies this measure as L.A. BILL NO. 16 OF 2026 (Act No. 17 of 2026, introduced 2026-03-25, passed 2026-03-30, assented 2026-04-18, gazetted 2026-04-22). Preserving telangana-vs-bill-2-2026 as a historical alias protects existing watchlist, dossier, and corporate exposure references while preventing identity hijacking of genuine L.A. Bill No. 2 of 2026."
+    }
+  ],
+  "reserved_collision_allocations": [
+    {
+      "allocation_id": "ALLOC-TS-2026-001",
+      "jurisdiction": "state",
+      "state": "Telangana",
+      "official_bill_number_digits": "1",
+      "year": 2026,
+      "official_act_number": "Act No. 3 of 2026",
+      "official_title": "The Telangana Municipalities (Fourth Amendment) Bill, 2026",
+      "colliding_historical_id": "telangana-vs-bill-1-2026",
+      "allocated_canonical_bill_id": "telangana-la-bill-1-2026",
+      "authoritative_source": "https://legislature.telangana.gov.in/billsActs (Row 28, verified over strict TLS 2026-11-30)",
+      "reason": "Legacy slug telangana-vs-bill-1-2026 is permanently bound in the immutable frozen baseline to The Telangana Hate Speech and Hate Crimes (Prevention) Bill, 2026 (officially L.A. Bill No. 20 of 2026). Genuine L.A. Bill No. 1 of 2026 (Act No. 3 of 2026) receives collision-free canonical ID telangana-la-bill-1-2026."
+    },
+    {
+      "allocation_id": "ALLOC-TS-2026-002",
+      "jurisdiction": "state",
+      "state": "Telangana",
+      "official_bill_number_digits": "2",
+      "year": 2026,
+      "official_act_number": "Act No. 1 of 2026",
+      "official_title": "The Greater Hyderabad Municipal Corporation (Amendment) Bill, 2026",
+      "colliding_historical_id": "telangana-vs-bill-2-2026",
+      "allocated_canonical_bill_id": "telangana-la-bill-2-2026",
+      "authoritative_source": "https://legislature.telangana.gov.in/billsActs (Row 27, verified over strict TLS 2026-11-30)",
+      "reason": "Legacy slug telangana-vs-bill-2-2026 is permanently bound in the immutable frozen baseline, corporate exposures, and user watchlists to The Telangana Goods and Services Tax (Second Amendment) Bill, 2026 (officially L.A. Bill No. 16 of 2026). Genuine L.A. Bill No. 2 of 2026 (Act No. 1 of 2026) receives collision-free canonical ID telangana-la-bill-2-2026."
+    }
+  ]
+}

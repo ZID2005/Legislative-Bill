@@ -8,12 +8,21 @@ and multi-tenant user authentication.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Optional
-from fastapi import Header
+import uuid
+from fastapi import Depends, Header, Request
 
 from config.logging_config import get_logger
-from config.settings import settings
-from api.errors import UnauthorizedError
+from config.settings import (
+    MANDATORY_SECURITY_SETTINGS,
+    PROVENANCE_DEV_DEFAULT,
+    PROVENANCE_DEV_EPHEMERAL,
+    PROVENANCE_DOTENV,
+    settings,
+)
+from api.errors import ForbiddenError, UnauthorizedError
+from schemas.audit_log import AuditLogEntry
 from schemas.anticipation import AnticipationScore
 from schemas.decision import DecisionSupportRecord
 from schemas.prediction import PredictionRecord
@@ -56,7 +65,16 @@ from services.anticipation_evidence.evidence_service import AnticipationEvidence
 logger = get_logger(__name__)
 
 
-from api.auth.provider import CurrentUser, get_auth_provider
+from api.auth.provider import (
+    CurrentUser,
+    ProductionAuthProvider,
+    VALID_AUTH_PROVIDERS,
+    VALID_ENVIRONMENTS,
+    extract_bearer_token,
+    get_auth_provider,
+    is_explicit_development_env,
+    verify_jwt_token,
+)
 
 
 def get_current_user(
@@ -79,10 +97,6 @@ def get_current_user(
         x_tenant_id=x_tenant_id,
         x_user_id=x_user_id,
     )
-
-
-from fastapi import Depends
-from api.errors import ForbiddenError
 
 
 def require_role(allowed_roles: list[str]):
@@ -440,6 +454,261 @@ def get_audit_log_repository() -> AuditLogRepository:
     if _audit_log_repository is None:
         _audit_log_repository = AuditLogRepository()
     return _audit_log_repository
+
+
+def get_request_correlation_id(request: Request) -> str:
+    """Resolve the HTTP correlation identifier for request and audit linking."""
+    state_req_id = getattr(request.state, "request_id", None)
+    if isinstance(state_req_id, str) and state_req_id.strip():
+        return state_req_id.strip()
+    hdr_req_id = request.headers.get("X-Request-ID")
+    if hdr_req_id and hdr_req_id.strip():
+        return hdr_req_id.strip()
+    generated = str(uuid.uuid4())
+    request.state.request_id = generated
+    return generated
+
+
+def resolve_privileged_audit_repo(
+    audit_repo: Optional[AuditLogRepository],
+    monitoring_runner: Optional[MonitoringRunner] = None,
+) -> Optional[AuditLogRepository]:
+    """
+    Preserve explicit DI overrides or test stubs while keeping production audit
+    storage isolated when an isolated test MonitoringRunner is injected.
+    """
+    if type(audit_repo) is AuditLogRepository and monitoring_runner is not None:
+        m_repo = getattr(monitoring_runner, "_repo", None)
+        m_root = getattr(m_repo, "_root", None)
+        if isinstance(m_root, Path):
+            try:
+                prod_audit_dir = settings.AUDIT_DIR.resolve()
+                prod_storage_root = (Path(settings.PROJECT_ROOT) / "storage").resolve()
+                m_resolved = m_root.resolve()
+                audit_resolved = audit_repo._root_dir.resolve()
+            except Exception as exc:
+                logger.debug("Privileged audit repository path resolution skipped: %s", exc)
+                return audit_repo
+
+            if (
+                audit_resolved == prod_audit_dir
+                and prod_storage_root not in m_resolved.parents
+                and m_resolved != prod_storage_root
+            ):
+                try:
+                    return AuditLogRepository(root_dir=m_resolved.parent / "audit")
+                except Exception as exc:
+                    logger.error("Isolated privileged audit repository unavailable: %s", exc)
+                    return None
+    return audit_repo
+
+
+def _record_rejected_privileged_audit(
+    audit_repo: Optional[AuditLogRepository],
+    *,
+    tenant_id: str,
+    user_id: str,
+    request_id: str,
+    ip_address: Optional[str],
+    authorization_outcome: str,
+    failure_category: str,
+    endpoint: str = "/api/v1/monitoring/sync-live",
+    extra_details: Optional[dict[str, Any]] = None,
+) -> None:
+    """Persist audit event for rejected privileged monitoring attempts without silent swallowing."""
+    if audit_repo is None:
+        return
+    is_sync_live = endpoint.endswith("/sync-live")
+    action_name = "MONITORING_SYNC_LIVE" if is_sync_live else "MONITORING_OPERATIONAL_ACCESS"
+    resource_name = "monitoring_sync_live" if is_sync_live else "monitoring_operations"
+
+    details: dict[str, Any] = {
+        "authz_outcome": authorization_outcome,
+        "result_category": "REJECTED",
+        "failure_category": failure_category,
+        "endpoint": endpoint,
+    }
+    if extra_details:
+        details.update(extra_details)
+
+    try:
+        audit_repo.log(
+            AuditLogEntry(
+                tenant_id=tenant_id,
+                user_id=user_id,
+                action=action_name,
+                resource=resource_name,
+                resource_id=request_id,
+                status="FAILURE",
+                request_id=request_id,
+                ip_address=ip_address,
+                details=details,
+            )
+        )
+    except Exception as audit_exc:
+        logger.error(
+            "Failed to persist security audit record for rejected monitoring request "
+            "req_id=%s tenant=%s endpoint=%s category=%s: %s",
+            request_id,
+            tenant_id,
+            endpoint,
+            failure_category,
+            audit_exc,
+        )
+
+
+def require_monitoring_admin(
+    request: Request,
+    authorization: Optional[str] = Header(None, alias="Authorization"),
+    x_tenant_id: Optional[str] = Header(None, alias="X-Tenant-ID"),
+    x_user_id: Optional[str] = Header(None, alias="X-User-ID"),
+    audit_repo: AuditLogRepository = Depends(get_audit_log_repository),
+    monitoring_runner: MonitoringRunner = Depends(get_monitoring_runner),
+) -> CurrentUser:
+    """
+    Task 1.20B-A2 / 1.20B-D2 — Centralized, fail-closed cryptographic authentication,
+    tenant isolation, and administrative RBAC enforcement for ALL operational
+    monitoring endpoints (quarantine, live-knowledge, runs, changes, events,
+    sources, scheduler, status, overview, source-health, bill-versions, check,
+    sync-live, and monitoring AI context).
+
+    Enforces in ALL deployment modes (development, production, missing/invalid config):
+    1. Mandatory single Bearer JWT extracted strictly (rejects plaintext colon
+       tokens, mixed headers, anonymous requests, and unverified headers).
+    2. Centralized fail-closed JWT signature, issuer, audience, expiry, nbf,
+       identity, role, and revocation verification BEFORE trusting claims.
+       Never falls back to DevelopmentAuthProvider identity on missing/invalid auth.
+    3. Verified tenant isolation (X-Tenant-ID mismatch -> HTTP 403 + tenant audit).
+    4. Explicit OWNER or ADMIN role enforcement -> HTTP 403 + tenant audit.
+    """
+    request_id = get_request_correlation_id(request)
+    endpoint_path = request.url.path or "/api/v1/monitoring/sync-live"
+    client_ip = request.client.host if request.client else None
+    eff_audit_repo = resolve_privileged_audit_repo(audit_repo, monitoring_runner)
+
+    try:
+        if getattr(settings, "APPROVED_CONFIG_PROVIDER_ERROR", None):
+            raise UnauthorizedError(
+                code="AUTH_MISCONFIGURED",
+                message="Unapproved configuration provider configured.",
+            )
+
+        env_cfg = (getattr(settings, "ENV", "") or "").strip().lower()
+        if not env_cfg or env_cfg not in VALID_ENVIRONMENTS:
+            raise UnauthorizedError(
+                code="AUTH_MISCONFIGURED",
+                message="Runtime environment configuration is missing or unrecognized.",
+            )
+
+        provider_cfg = (getattr(settings, "AUTH_PROVIDER", "") or "").strip().lower()
+        if (
+            provider_cfg not in VALID_AUTH_PROVIDERS
+            or (env_cfg != "development" and provider_cfg == "development")
+        ):
+            raise UnauthorizedError(
+                code="AUTH_MISCONFIGURED",
+                message="Authentication provider configuration is missing or unrecognized.",
+            )
+
+        if not is_explicit_development_env():
+            get_prov = getattr(settings, "get_security_config_provenance", None)
+            if callable(get_prov):
+                provenance = get_prov()
+                disallowed_non_dev = (
+                    PROVENANCE_DOTENV,
+                    PROVENANCE_DEV_DEFAULT,
+                    PROVENANCE_DEV_EPHEMERAL,
+                )
+                for key in MANDATORY_SECURITY_SETTINGS:
+                    src = provenance.get(key, {}).get("source", "")
+                    if src in disallowed_non_dev:
+                        raise UnauthorizedError(
+                            code="AUTH_MISCONFIGURED",
+                            message=f"{key} must be sourced from deployment environment or an approved configuration provider.",
+                        )
+
+        raw_token = extract_bearer_token(authorization)
+        provider = get_auth_provider()
+        if isinstance(provider, ProductionAuthProvider):
+            current_user = provider.authenticate(authorization=authorization)
+        else:
+            current_user = verify_jwt_token(raw_token)
+
+        if (
+            not current_user.is_authenticated
+            or current_user.token_issuer == "development_provider"
+            or not current_user.user_id
+            or not current_user.tenant_id
+            or current_user.tenant_id.strip().lower() == "anonymous"
+        ):
+            raise UnauthorizedError(
+                code="INVALID_AUTH_CONTEXT",
+                message="Valid authenticated user and tenant context are required.",
+            )
+    except UnauthorizedError as exc:
+        _record_rejected_privileged_audit(
+            eff_audit_repo,
+            tenant_id="_unauthenticated_security",
+            user_id="_unauthenticated",
+            request_id=request_id,
+            ip_address=client_ip,
+            authorization_outcome="DENIED_UNAUTHENTICATED",
+            failure_category=exc.code,
+            endpoint=endpoint_path,
+        )
+        raise
+
+    # Tenant isolation check against cryptographically verified tenant_id
+    if x_tenant_id and x_tenant_id.strip() and x_tenant_id.strip() != current_user.tenant_id:
+        _record_rejected_privileged_audit(
+            eff_audit_repo,
+            tenant_id=current_user.tenant_id,
+            user_id=current_user.user_id,
+            request_id=request_id,
+            ip_address=client_ip,
+            authorization_outcome="DENIED_FORBIDDEN",
+            failure_category="TENANT_ISOLATION_VIOLATION",
+            endpoint=endpoint_path,
+            extra_details={
+                "actor_role": current_user.role,
+                "requested_tenant_id": x_tenant_id.strip()[:64],
+            },
+        )
+        raise ForbiddenError(
+            code="TENANT_ISOLATION_VIOLATION",
+            message="Requested tenant header does not match authenticated organization context.",
+            details={"reason": "tenant_context_mismatch"},
+        )
+
+    allowed_roles = ("OWNER", "ADMIN")
+    user_roles_upper = [r.upper() for r in current_user.roles]
+    if not any(r in allowed_roles for r in user_roles_upper):
+        _record_rejected_privileged_audit(
+            eff_audit_repo,
+            tenant_id=current_user.tenant_id,
+            user_id=current_user.user_id,
+            request_id=request_id,
+            ip_address=client_ip,
+            authorization_outcome="DENIED_FORBIDDEN",
+            failure_category="INSUFFICIENT_PERMISSIONS",
+            endpoint=endpoint_path,
+            extra_details={
+                "actor_role": current_user.role,
+                "required_roles": list(allowed_roles),
+            },
+        )
+        msg = (
+            "Privileged legislative synchronization requires ADMIN or OWNER role."
+            if endpoint_path.endswith("/sync-live")
+            else "Operational monitoring access requires ADMIN or OWNER role."
+        )
+        raise ForbiddenError(
+            code="INSUFFICIENT_PERMISSIONS",
+            message=msg,
+            details={"required_roles": list(allowed_roles)},
+        )
+
+    return current_user
 
 
 def get_ai_usage_service() -> AIUsageService:

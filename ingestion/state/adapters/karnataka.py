@@ -45,6 +45,23 @@ class KarnatakaSourceAdapter(BaseStateSourceAdapter):
             )
         super().__init__(source=source, connector=connector)
 
+    @staticmethod
+    def extract_latest_session_urls(
+        allbills_html: str,
+        base_url: str = "https://kla.kar.nic.in/assembly/bills/",
+        max_sessions: int = 2,
+    ) -> list[str]:
+        """
+        Discover the most recent Karnataka Assembly session bill HTML files
+        referenced in allbills.htm via javascript:loadContent('#contents', 'billsXXXX.htm').
+        """
+        matches = re.findall(r"bills(\d+)\.htm", allbills_html or "", re.IGNORECASE)
+        unique_nums = sorted({int(m): f"bills{m}.htm" for m in matches}.items(), key=lambda kv: kv[0], reverse=True)
+        return [
+            urllib.parse.urljoin(base_url, fname)
+            for _, fname in unique_nums[:max_sessions]
+        ]
+
     async def discover_bills(
         self,
         year: Optional[int] = None,
@@ -52,17 +69,33 @@ class KarnatakaSourceAdapter(BaseStateSourceAdapter):
         session_url: Optional[str] = None,
     ) -> list[dict[str, Any]]:
         """
-        Discover Karnataka bills by fetching the session bill listing.
+        Discover Karnataka bills by resolving the latest session listing from allbills.htm.
         """
-        target_url = session_url or "https://kla.kar.nic.in/assembly/bills/bills1640.htm"
-        logger.info("Discovering Karnataka bills from %s", target_url)
+        if session_url:
+            target_urls = [session_url]
+        else:
+            allbills_content = await self.connector.fetch(self.source.listing_url)
+            target_urls = (
+                self.extract_latest_session_urls(allbills_content, max_sessions=2)
+                if isinstance(allbills_content, str) and allbills_content
+                else []
+            )
+            if not target_urls:
+                target_urls = ["https://kla.kar.nic.in/assembly/bills/bills16100.htm"]
 
-        content = await self.connector.fetch(target_url)
-        if not content or not isinstance(content, str):
-            logger.warning("Empty response received from %s", target_url)
-            return []
+        all_bills: list[dict[str, Any]] = []
+        for target_url in target_urls:
+            logger.info("Discovering Karnataka bills from %s", target_url)
+            content = await self.connector.fetch(target_url)
+            if not content or not isinstance(content, str):
+                logger.warning("Empty response received from %s", target_url)
+                continue
+            parsed = self.parse_session_html(content, source_url=target_url, target_year=year, limit=limit)
+            all_bills.extend(parsed)
+            if limit and len(all_bills) >= limit:
+                return all_bills[:limit]
 
-        return self.parse_session_html(content, source_url=target_url, target_year=year, limit=limit)
+        return all_bills
 
     def parse_session_html(
         self,

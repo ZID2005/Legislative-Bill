@@ -114,17 +114,20 @@ class FreshnessService:
         try:
             from services.monitoring.source_registry import MonitoringSourceRegistry
             reg = MonitoringSourceRegistry()
-            sources = reg.get_all_sources()
+            sources = reg.get_all()
 
             last_success: Optional[str] = None
             last_success_dt: Optional[datetime] = None
 
             for s in sources:
-                if s.last_success_at:
-                    dt = self._parse_iso(s.last_success_at)
+                # Task 1.20B-A (C-4): Freshness MUST reflect verified live sync only,
+                # never offline self_check or unextracted SPA probes.
+                ts = s.last_verified_sync_at or s.last_live_success_at
+                if ts:
+                    dt = self._parse_iso(ts)
                     if dt and (last_success_dt is None or dt > last_success_dt):
                         last_success_dt = dt
-                        last_success = s.last_success_at
+                        last_success = ts
 
             age_hours = self._calc_age_hours(last_success_dt, now)
             threshold = float(self._monitoring_threshold_hours)

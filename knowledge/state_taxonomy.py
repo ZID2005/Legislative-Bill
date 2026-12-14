@@ -34,13 +34,32 @@ STATE_POLICY_CATEGORIES = [
     "Other / Unclassified",
 ]
 
+# Greek/Cyrillic homoglyph map observed on official Indian state portals
+# (e.g., Kerala Niyamasabha renders "ΤΑΧΑΤΙΟΝ" using Greek capital letters).
+_HOMOGLYPH_TABLE = str.maketrans({
+    "\u0391": "A", "\u0392": "B", "\u0395": "E", "\u0396": "Z", "\u0397": "H",
+    "\u0399": "I", "\u039a": "K", "\u039c": "M", "\u039d": "N", "\u039f": "O",
+    "\u03a1": "P", "\u03a4": "T", "\u03a5": "Y", "\u03a7": "X",
+    "\u03b1": "a", "\u03b5": "e", "\u03b9": "i", "\u03bf": "o", "\u03c1": "p",
+    "\u03c4": "t", "\u03c7": "x",
+})
+
+
+def normalize_homoglyphs(text: str) -> str:
+    """Replace visually confusable Greek homoglyphs with ASCII Latin letters."""
+    return text.translate(_HOMOGLYPH_TABLE) if text else ""
+
+
 # Curated rules mapping keywords (in title, summary, and corpus text) to categories
 _TAXONOMY_RULES: list[dict[str, Any]] = [
     {
         "category": "Labour, Employment & Gig Economy",
         "title_keywords": [
-            "gig worker", "platform-based", "platform based", "shops and establishments",
-            "factories", "labour", "worker", "employment", "gratuity", "minimum wages",
+            "gig worker", "platform-based", "platform based",
+            "shops and commercial establishments", "shops and establishments",
+            "factories", "labour", "worker", "workers", "employment",
+            "gratuity", "minimum wages", "toddy workers", "contract employees",
+            "superannuation", "service commission",
         ],
         "corpus_keywords": [
             "gig worker", "platform worker", "aggregator", "welfare board",
@@ -53,11 +72,12 @@ _TAXONOMY_RULES: list[dict[str, Any]] = [
         "title_keywords": [
             "speed of doing business", "omnibus", "industries (facilitation)",
             "industries facilitation", "industrial facilitation", "ease of doing business",
-            "industrial infrastructure",
+            "industrial infrastructure", "saral", "regulatory approvals and licensing",
+            "jan vishwas", "praja viswasam", "maritime board",
         ],
         "corpus_keywords": [
             "single window", "clearance", "industrial policy", "investment facilitation",
-            "industrial undertaking", "speed of doing business",
+            "industrial undertaking", "speed of doing business", "decriminalisation",
         ],
         "priority": 9,
     },
@@ -77,6 +97,7 @@ _TAXONOMY_RULES: list[dict[str, Any]] = [
         "title_keywords": [
             "cyber security", "cybersecurity", "digital infrastructure",
             "spatial data", "information technology", "data infrastructure",
+            "knowledge valley",
         ],
         "corpus_keywords": [
             "cyber security", "critical information infrastructure", "spatial data",
@@ -100,7 +121,7 @@ _TAXONOMY_RULES: list[dict[str, Any]] = [
         "category": "Transport & Motor Vehicles",
         "title_keywords": [
             "motor vehicles", "motor vehicle", "vehicles taxation",
-            "transport", "road tax",
+            "transport", "road tax", "land transport",
         ],
         "corpus_keywords": [
             "motor vehicle", "taxation", "quarterly tax", "lifetime tax",
@@ -113,6 +134,8 @@ _TAXONOMY_RULES: list[dict[str, Any]] = [
         "title_keywords": [
             "municipal laws", "municipal corporations", "town and country planning",
             "municipalities", "urban development", "greater hyd", "civic",
+            "core urban", "panchayat raj", "grama sachivalayam", "apartment",
+            "government parks",
         ],
         "corpus_keywords": [
             "municipal commissioner", "corporation", "property tax", "building permit",
@@ -124,7 +147,7 @@ _TAXONOMY_RULES: list[dict[str, Any]] = [
         "category": "Agriculture & Allied Sectors",
         "title_keywords": [
             "aquaculture", "fisheries", "agricultural holdings", "agriculture",
-            "farmers", "krishi", "crop",
+            "farmers", "krishi", "crop", "irrigation",
         ],
         "corpus_keywords": [
             "aquaculture", "seed", "prawn", "hatchery", "holding",
@@ -137,7 +160,7 @@ _TAXONOMY_RULES: list[dict[str, Any]] = [
         "title_keywords": [
             "land reforms", "ceiling on agricultural holdings", "registration (",
             "registration act", "land records", "spatial data infrastructure and land",
-            "stamp duty", "stamps",
+            "stamp duty", "stamps", "assigned lands", "land revenue",
         ],
         "corpus_keywords": [
             "land reforms", "sub-registrar", "sale deed", "stamp duty",
@@ -149,7 +172,8 @@ _TAXONOMY_RULES: list[dict[str, Any]] = [
         "category": "State Finance / Taxation",
         "title_keywords": [
             "goods and services tax", "gst", "value added tax", "vat",
-            "taxation", "finance", "appropriation", "sales tax", "entry tax",
+            "taxation", "finance", "appropriation", "appropration", "sales tax",
+            "entry tax", "fiscal responsibility", "court fees",
         ],
         "corpus_keywords": [
             "input tax credit", "sgst", "taxable turnover", "schedule",
@@ -161,7 +185,11 @@ _TAXONOMY_RULES: list[dict[str, Any]] = [
         "category": "Governance & Public Administration",
         "title_keywords": [
             "prevention of disqualification", "legislature", "salaries and pensions",
-            "ministers salaries", "official language", "emblem",
+            "salaries and allowances", "payment of pension", "ministers salaries",
+            "official language", "emblem", "repealing and saving", "sakaala",
+            "senior citizens", "university", "universities", "advocates protection",
+            "prisons", "fire service", "hate speech", "religious and charitable",
+            "anti-ragging", "sportspersons", "sports development",
         ],
         "corpus_keywords": [
             "office of profit", "disqualification", "legislative assembly",
@@ -275,9 +303,9 @@ class StateTaxonomyEngine:
                 return first_sector, "AUTHORITATIVE"
 
         # 2. Match against curated State taxonomy rules
-        title_lower = bill.title.lower()
-        bill_num_lower = (bill.bill_number or "").lower()
-        combined_text = f"{title_lower} {bill_num_lower} {text.lower()}"
+        title_lower = normalize_homoglyphs(bill.title).lower()
+        bill_num_lower = normalize_homoglyphs(bill.bill_number or "").lower()
+        combined_text = f"{title_lower} {bill_num_lower} {normalize_homoglyphs(text).lower()}"
 
         best_category = "Other / Unclassified"
         highest_score = 0

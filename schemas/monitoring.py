@@ -130,6 +130,24 @@ class AnalyticalModelStatus(str, Enum):
     NOT_ELIGIBLE = "NOT_ELIGIBLE"      # Explicitly ineligible (state, non-legislative, etc.)
 
 
+class OperationalSourceStatus(str, Enum):
+    """
+    [Task 1.19.1] Evidence-backed 5-tier operational source health model.
+
+    LIVE       — recently checked successfully within freshness_threshold_hours
+    DELAYED    — last successful check is older than freshness_threshold_hours
+    DEGRADED   — partial failures, degraded TLS/SPA fallback, or error after prior success
+    OFFLINE    — connector unavailable or failing with no recent success
+    UNVERIFIED — operational state cannot be established (never live-checked / planned / disabled)
+    """
+
+    LIVE = "LIVE"
+    DELAYED = "DELAYED"
+    DEGRADED = "DEGRADED"
+    OFFLINE = "OFFLINE"
+    UNVERIFIED = "UNVERIFIED"
+
+
 # ---------------------------------------------------------------------------
 # MonitoringSource
 # ---------------------------------------------------------------------------
@@ -147,6 +165,11 @@ class MonitoringSource:
     - authority_name: human-readable authority (e.g. 'Parliament of India')
     - source_category: SourceCategory enum classifying the authority type
     - health_status: computed health classification string
+
+    Task 1.19.1 additions:
+    - freshness_threshold_hours: configurable freshness window per source
+    - last_live_checked_at / last_live_success_at: strictly live HTTP check timestamps
+    - operational counters: documents_discovered/processed/rejected/quarantined, failed_count, retry_count
     """
 
     source_id: str
@@ -169,6 +192,34 @@ class MonitoringSource:
     authority_name: Optional[str] = None
     source_category: str = SourceCategory.PARLIAMENTARY.value
     health_status: Optional[str] = None  # computed; HEALTHY | DEGRADED | ERROR | NEVER_CHECKED | DISABLED
+    # Task 1.19.1 operational health & telemetry fields
+    freshness_threshold_hours: Optional[int] = None
+    last_live_checked_at: Optional[str] = None
+    last_live_success_at: Optional[str] = None
+    documents_discovered: int = 0
+    documents_processed: int = 0
+    documents_rejected: int = 0
+    documents_quarantined: int = 0
+    failed_count: int = 0
+    retry_count: int = 0
+    last_check_mode: Optional[str] = None  # "live" | "self_check" | "injected"
+    tls_degraded: bool = False
+    # Task 1.20B-A (C-1 / C-4) 5-stage truthful sync timestamps & structured error telemetry
+    last_attempted_at: Optional[str] = None
+    last_connected_at: Optional[str] = None
+    last_content_retrieved_at: Optional[str] = None
+    last_extracted_at: Optional[str] = None
+    last_verified_sync_at: Optional[str] = None
+    tls_verified: Optional[bool] = None
+    extraction_status: Optional[str] = None
+    empty_result_verified: bool = False
+    last_connector_error: Optional[dict[str, Any]] = None
+    last_stage_telemetry: dict[str, Any] = field(default_factory=dict)
+
+    def effective_freshness_threshold_hours(self) -> int:
+        if self.freshness_threshold_hours and self.freshness_threshold_hours > 0:
+            return int(self.freshness_threshold_hours)
+        return max(int(self.polling_interval_hours * 1.5), self.polling_interval_hours + 12)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -180,6 +231,7 @@ class MonitoringSource:
             "adapter": self.adapter,
             "enabled": self.enabled,
             "polling_interval_hours": self.polling_interval_hours,
+            "freshness_threshold_hours": self.effective_freshness_threshold_hours(),
             "priority": self.priority,
             "source_type": self.source_type,
             "status": self.status,
@@ -192,6 +244,28 @@ class MonitoringSource:
             "authority_name": self.authority_name,
             "source_category": self.source_category,
             "health_status": self.health_status,
+            # Task 1.19.1
+            "last_live_checked_at": self.last_live_checked_at,
+            "last_live_success_at": self.last_live_success_at,
+            "documents_discovered": self.documents_discovered,
+            "documents_processed": self.documents_processed,
+            "documents_rejected": self.documents_rejected,
+            "documents_quarantined": self.documents_quarantined,
+            "failed_count": self.failed_count,
+            "retry_count": self.retry_count,
+            "last_check_mode": self.last_check_mode,
+            "tls_degraded": self.tls_degraded,
+            # Task 1.20B-A
+            "last_attempted_at": self.last_attempted_at,
+            "last_connected_at": self.last_connected_at,
+            "last_content_retrieved_at": self.last_content_retrieved_at,
+            "last_extracted_at": self.last_extracted_at,
+            "last_verified_sync_at": self.last_verified_sync_at,
+            "tls_verified": self.tls_verified,
+            "extraction_status": self.extraction_status,
+            "empty_result_verified": self.empty_result_verified,
+            "last_connector_error": self.last_connector_error,
+            "last_stage_telemetry": self.last_stage_telemetry,
         }
 
     @classmethod
@@ -205,6 +279,7 @@ class MonitoringSource:
             adapter=data.get("adapter"),
             enabled=data.get("enabled", True),
             polling_interval_hours=data.get("polling_interval_hours", 24),
+            freshness_threshold_hours=data.get("freshness_threshold_hours"),
             priority=data.get("priority", 10),
             source_type=data.get("source_type", "html_table"),
             status=data.get("status", SourceStatus.IMPLEMENTED.value),
@@ -217,6 +292,28 @@ class MonitoringSource:
             authority_name=data.get("authority_name"),
             source_category=data.get("source_category", SourceCategory.PARLIAMENTARY.value),
             health_status=data.get("health_status"),
+            # Task 1.19.1
+            last_live_checked_at=data.get("last_live_checked_at"),
+            last_live_success_at=data.get("last_live_success_at"),
+            documents_discovered=int(data.get("documents_discovered", 0) or 0),
+            documents_processed=int(data.get("documents_processed", 0) or 0),
+            documents_rejected=int(data.get("documents_rejected", 0) or 0),
+            documents_quarantined=int(data.get("documents_quarantined", 0) or 0),
+            failed_count=int(data.get("failed_count", 0) or 0),
+            retry_count=int(data.get("retry_count", 0) or 0),
+            last_check_mode=data.get("last_check_mode"),
+            tls_degraded=bool(data.get("tls_degraded", False)),
+            # Task 1.20B-A
+            last_attempted_at=data.get("last_attempted_at"),
+            last_connected_at=data.get("last_connected_at"),
+            last_content_retrieved_at=data.get("last_content_retrieved_at"),
+            last_extracted_at=data.get("last_extracted_at"),
+            last_verified_sync_at=data.get("last_verified_sync_at"),
+            tls_verified=data.get("tls_verified"),
+            extraction_status=data.get("extraction_status"),
+            empty_result_verified=bool(data.get("empty_result_verified", False)),
+            last_connector_error=data.get("last_connector_error"),
+            last_stage_telemetry=dict(data.get("last_stage_telemetry") or {}),
         )
 
 
@@ -564,10 +661,24 @@ class LiveKnowledgeRecord:
     duplicate_of_record_id: Optional[str] = None
     duplicate_discoveries: int = 0               # times this record was re-discovered
 
-    # Content summary (normalized)
+    # Content summary (normalized) — distinct legislative event timestamps
     introduction_date: Optional[str] = None
+    publication_date: Optional[str] = None
+    passage_date: Optional[str] = None
     assent_date: Optional[str] = None
+    gazette_date: Optional[str] = None
+    effective_date: Optional[str] = None
     bill_status_text: Optional[str] = None       # raw status string from source
+    house: Optional[str] = None
+    ministry: Optional[str] = None
+    year: Optional[int] = None
+    document_type: str = "BILL"                  # BILL | AMENDMENT_BILL | CONSTITUTION_AMENDMENT_BILL | ACT | ORDINANCE | RULES | GAZETTE_NOTIFICATION | UNKNOWN
+    policy_domain: Optional[str] = None
+    language: str = "en"
+    recognition_status: str = "RECOGNIZED"       # RECOGNIZED | UNCERTAIN | REJECTED
+    recognition_confidence: float = 1.0
+    recognition_reason: Optional[str] = None
+    event_category: str = "NEWLY_DISCOVERED"     # NEWLY_INTRODUCED | NEWLY_DISCOVERED | RECENTLY_UPDATED | STATUS_CHANGED | GAZETTE_NOTIFIED
     summary: Optional[str] = None
     tags: list[str] = field(default_factory=list)
 
@@ -624,8 +735,22 @@ class LiveKnowledgeRecord:
             "duplicate_of_record_id": self.duplicate_of_record_id,
             "duplicate_discoveries": self.duplicate_discoveries,
             "introduction_date": self.introduction_date,
+            "publication_date": self.publication_date,
+            "passage_date": self.passage_date,
             "assent_date": self.assent_date,
+            "gazette_date": self.gazette_date,
+            "effective_date": self.effective_date,
             "bill_status_text": self.bill_status_text,
+            "house": self.house,
+            "ministry": self.ministry,
+            "year": self.year,
+            "document_type": self.document_type,
+            "policy_domain": self.policy_domain,
+            "language": self.language,
+            "recognition_status": self.recognition_status,
+            "recognition_confidence": self.recognition_confidence,
+            "recognition_reason": self.recognition_reason,
+            "event_category": self.event_category,
             "summary": self.summary,
             "tags": self.tags,
             "extra": self.extra,
@@ -639,7 +764,7 @@ class LiveKnowledgeRecord:
             bill_number=data.get("bill_number"),
             title=data.get("title", ""),
             short_title=data.get("short_title"),
-            jurisdiction=data.get("jurisdiction", "central"),
+            jurisdiction=data.get("jurisdiction", "unknown"),
             state=data.get("state"),
             live_status=data.get("live_status", LiveStatus.DISCOVERED.value),
             discovered_at=data.get("discovered_at", datetime.now(timezone.utc).isoformat()),
@@ -664,8 +789,22 @@ class LiveKnowledgeRecord:
             duplicate_of_record_id=data.get("duplicate_of_record_id"),
             duplicate_discoveries=data.get("duplicate_discoveries", 0),
             introduction_date=data.get("introduction_date"),
+            publication_date=data.get("publication_date"),
+            passage_date=data.get("passage_date"),
             assent_date=data.get("assent_date"),
+            gazette_date=data.get("gazette_date"),
+            effective_date=data.get("effective_date"),
             bill_status_text=data.get("bill_status_text"),
+            house=data.get("house"),
+            ministry=data.get("ministry"),
+            year=data.get("year"),
+            document_type=data.get("document_type", "BILL"),
+            policy_domain=data.get("policy_domain"),
+            language=data.get("language", "en"),
+            recognition_status=data.get("recognition_status", "RECOGNIZED"),
+            recognition_confidence=float(data.get("recognition_confidence", 1.0)),
+            recognition_reason=data.get("recognition_reason"),
+            event_category=data.get("event_category", "NEWLY_DISCOVERED"),
             summary=data.get("summary"),
             tags=data.get("tags", []),
             extra=data.get("extra", {}),

@@ -32,6 +32,23 @@ vi.mock("next/navigation", () => ({
   usePathname: () => "/monitoring",
 }));
 
+// Mock Auth API (verified ADMIN for monitoring center contract tests)
+vi.mock("@/lib/api/auth", () => ({
+  authApi: {
+    getMe: vi.fn().mockResolvedValue({
+      user_id: "admin_111a_test",
+      tenant_id: "tenant_test",
+      role: "ADMIN",
+      roles: ["ADMIN"],
+      is_admin: true,
+      is_owner: false,
+      is_authenticated: true,
+      auth_mode: "verified_jwt",
+      token_issuer: "legis_saas_auth_engine",
+    }),
+  },
+}));
+
 // Mock Monitoring API
 vi.mock("@/lib/api/monitoring", () => ({
   monitoringApi: {
@@ -342,8 +359,10 @@ describe("TASK 1.11A: Monitoring, Observability & Cross-Route Consistency", () =
   it("1. Monitoring Center (/monitoring) renders 3-Level Information Architecture", async () => {
     render(<MonitoringCenterContent />);
 
-    // Level 1: Operational Overview Header & Status
-    expect(screen.getByRole("heading", { name: /Legislative Monitoring & Discovery Center/i })).toBeDefined();
+    // Wait for fail-closed ADMIN auth gate to resolve before checking dashboard
+    expect(
+      await screen.findByRole("heading", { name: /Legislative Monitoring & Discovery Center/i })
+    ).toBeDefined();
     expect(screen.getByText(/Surveillance active/i)).toBeDefined();
 
     // Mandatory State Prediction Firewall Banner
@@ -384,8 +403,8 @@ describe("TASK 1.11A: Monitoring, Observability & Cross-Route Consistency", () =
   it("2. synchronizes URL search parameters on tab and drawer interactions", async () => {
     render(<MonitoringCenterContent />);
 
-    // Switch to Sources Tab
-    const sourcesTab = screen.getByRole("tab", { name: /Sources/i });
+    // Wait for fail-closed ADMIN auth gate to resolve and switch to Sources Tab
+    const sourcesTab = await screen.findByRole("tab", { name: /Sources/i });
     await act(async () => {
       fireEvent.click(sourcesTab);
     });
@@ -453,8 +472,8 @@ describe("TASK 1.11A: Monitoring, Observability & Cross-Route Consistency", () =
   it("4. verifies cross-route entity and epistemic classification consistency", async () => {
     render(<MonitoringCenterContent />);
 
-    // Switch to Detected Changes Tab
-    const changesTab = screen.getByRole("tab", { name: /Detected Changes/i });
+    // Wait for fail-closed ADMIN auth gate to resolve and switch to Detected Changes Tab
+    const changesTab = await screen.findByRole("tab", { name: /Detected Changes/i });
     await act(async () => {
       fireEvent.click(changesTab);
     });

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+import re
 import uuid
 from typing import Any, Optional
 
@@ -24,19 +25,49 @@ def _utcnow_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-SENSITIVE_KEYS = {"password", "token", "secret", "authorization", "key", "api_key", "bearer"}
+AUDIT_LIFECYCLE_REQUESTED = "REQUESTED"
+AUDIT_LIFECYCLE_SUCCEEDED = "SUCCEEDED"
+AUDIT_LIFECYCLE_FAILED = "FAILED"
+
+
+SENSITIVE_KEYS = {
+    "password",
+    "passwd",
+    "token",
+    "jwt",
+    "secret",
+    "authorization",
+    "key",
+    "api_key",
+    "bearer",
+    "signature",
+    "credential",
+    "cookie",
+}
+
+_JWT_VALUE_RE = re.compile(r"eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*")
+
+
+def _sanitize_value(value: Any) -> Any:
+    """Recursively redact embedded credentials, Bearer prefixes, and JWT strings."""
+    if isinstance(value, dict):
+        return sanitize_details(value)
+    if isinstance(value, (list, tuple)):
+        return [_sanitize_value(item) for item in value]
+    if isinstance(value, str):
+        if "bearer " in value.lower() or _JWT_VALUE_RE.search(value):
+            return "[REDACTED]"
+    return value
 
 
 def sanitize_details(details: dict[str, Any]) -> dict[str, Any]:
-    """Sanitize any potentially sensitive keys from audit log metadata."""
+    """Sanitize any potentially sensitive keys or embedded tokens from audit log metadata."""
     sanitized: dict[str, Any] = {}
     for k, v in details.items():
         if any(sens in k.lower() for sens in SENSITIVE_KEYS):
             sanitized[k] = "[REDACTED]"
-        elif isinstance(v, dict):
-            sanitized[k] = sanitize_details(v)
         else:
-            sanitized[k] = v
+            sanitized[k] = _sanitize_value(v)
     return sanitized
 
 

@@ -23,7 +23,13 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { UserSession, authApi } from "@/lib/api/auth";
+import {
+  isVerifiedAdminSession,
+  isVerifiedAuthenticatedSession,
+  onAuthSessionChange,
+} from "@/lib/auth/session";
 import { monitoringApi } from "@/lib/api/monitoring";
+import type { FreshnessResponse } from "@/types/api";
 import { portfolioApi } from "@/lib/api/portfolio";
 import { CommandPalette } from "@/components/ui/CommandPalette";
 import { SeanceBrand } from "@/components/brand/SeanceBrand";
@@ -176,19 +182,13 @@ export const NAV_GROUPS: NavGroup[] = [
         label: "Bills Directory",
         href: "/bills",
         icon: "bills",
-        description: "Canonical parliamentary act registry",
+        description: "Central & State legislative enactments index",
       },
       {
         label: "Legislative Explorer",
         href: "/explorer",
         icon: "explorer",
         description: "Dual-view multi-facet statutory discovery",
-      },
-      {
-        label: "State Assemblies",
-        href: "/states",
-        icon: "states",
-        description: "Sub-national coverage across AP, KA, KL, TS",
       },
       {
         label: "Latest Enactments",
@@ -202,13 +202,6 @@ export const NAV_GROUPS: NavGroup[] = [
         href: "/upcoming-legislation",
         icon: "calendar",
         description: "Parliamentary sessions & committee agendas",
-      },
-      {
-        label: "Live Intake Feed",
-        href: "/live-discovery",
-        icon: "feed",
-        description: "Real-time unmodelled gazette intake stream",
-        badge: "LIVE",
       },
       {
         label: "Bill Comparison",
@@ -475,27 +468,48 @@ function DropdownMenu({
 // Mobile Slide-Over Drawer
 // ---------------------------------------------------------------------------
 
-const SYSTEM_OBSERVABILITY_LINKS: Array<{
+const WORKSPACE_UTILITY_LINKS: Array<{
   href: string;
   label: string;
   icon: NavIconKey;
 }> = [
-  { href: "/monitoring", label: "Legislative Monitoring", icon: "monitoring" },
-  { href: "/coverage", label: "Platform Coverage", icon: "coverage" },
-  { href: "/watchlists", label: "Custom Watchlists", icon: "watchlists" },
-  { href: "/alerts", label: "Alerts Center", icon: "alerts" },
-  { href: "/notifications", label: "Notifications", icon: "notifications" },
-  { href: "/settings", label: "Settings & RBAC", icon: "settings" },
-];
+    { href: "/coverage", label: "Platform Coverage", icon: "coverage" },
+    { href: "/watchlists", label: "Custom Watchlists", icon: "watchlists" },
+    { href: "/alerts", label: "Alerts Center", icon: "alerts" },
+    { href: "/notifications", label: "Notifications", icon: "notifications" },
+    { href: "/settings", label: "Settings & RBAC", icon: "settings" },
+  ];
+
+const ADMIN_OPERATIONAL_LINKS: Array<{
+  href: string;
+  label: string;
+  icon: NavIconKey;
+  badge: string;
+}> = [
+    {
+      href: "/live-discovery",
+      label: "Live Intake Feed",
+      icon: "feed",
+      badge: "ADMIN",
+    },
+    {
+      href: "/monitoring",
+      label: "Legislative Monitoring",
+      icon: "monitoring",
+      badge: "OPS",
+    },
+  ];
 
 function MobileDrawer({
   open,
   onClose,
   session,
+  isVerifiedAdmin,
 }: {
   open: boolean;
   onClose: () => void;
   session: UserSession | null;
+  isVerifiedAdmin: boolean;
 }) {
   const pathname = usePathname();
   const drawerRef = useRef<HTMLDivElement>(null);
@@ -646,36 +660,82 @@ function MobileDrawer({
             </div>
           ))}
 
-          {/* System & Observability */}
-          <div className="space-y-1 pt-3 border-t border-[var(--nav-border)]">
-            <div className="px-2.5 py-0.5">
-              <span className="text-[10px] font-semibold tracking-[0.1em] uppercase text-[var(--ws-text-faint)]">
-                System &amp; Observability
-              </span>
+          {/* System & Observability (Admin operational links rendered ONLY for backend-verified ADMIN/OWNER) */}
+          <div className="space-y-2 pt-3 border-t border-[var(--nav-border)]">
+            {isVerifiedAdmin && (
+              <div
+                data-testid="mobile-admin-nav-section"
+                className="space-y-1 pb-2 border-b border-[var(--nav-border)]"
+              >
+                <div className="px-2.5 py-0.5 flex items-center justify-between">
+                  <span className="text-[10px] font-semibold tracking-[0.1em] uppercase text-[var(--ws-accent-text)]">
+                    Administration
+                  </span>
+                  <span className="text-[9px] font-mono uppercase px-1.5 py-0.5 rounded bg-[var(--ws-accent-soft)] text-[var(--ws-accent-text)] border border-[var(--ws-accent-border)]">
+                    ADMIN
+                  </span>
+                </div>
+                <ul className="space-y-0.5">
+                  {ADMIN_OPERATIONAL_LINKS.map((item) => (
+                    <li key={item.href}>
+                      <Link
+                        href={item.href}
+                        onClick={onClose}
+                        className={cn(
+                          "flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs transition-colors",
+                          pathname === item.href
+                            ? "bg-[var(--ws-accent-soft)] text-[var(--ws-accent-text)] font-semibold"
+                            : "text-[var(--ws-text-secondary)] hover:text-[var(--ws-text-primary)] hover:bg-[var(--nav-hover-pill)]"
+                        )}
+                      >
+                        <span className="flex items-center gap-2.5 truncate">
+                          <NavVectorIcon
+                            iconKey={item.icon}
+                            size={14}
+                            className="opacity-80 text-[var(--ws-accent-text)]"
+                          />
+                          <span className="truncate">{item.label}</span>
+                        </span>
+                        <span className="text-[9px] font-mono font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded bg-[var(--nav-icon-well)] border border-[var(--nav-control-border)] text-[var(--ws-text-muted)] shrink-0">
+                          {item.badge}
+                        </span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            <div className="space-y-1">
+              <div className="px-2.5 py-0.5">
+                <span className="text-[10px] font-semibold tracking-[0.1em] uppercase text-[var(--ws-text-faint)]">
+                  System &amp; Account
+                </span>
+              </div>
+              <ul className="space-y-0.5">
+                {WORKSPACE_UTILITY_LINKS.map((item) => (
+                  <li key={item.href}>
+                    <Link
+                      href={item.href}
+                      onClick={onClose}
+                      className={cn(
+                        "flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs transition-colors",
+                        pathname === item.href
+                          ? "bg-[var(--ws-accent-soft)] text-[var(--ws-accent-text)] font-semibold"
+                          : "text-[var(--ws-text-secondary)] hover:text-[var(--ws-text-primary)] hover:bg-[var(--nav-hover-pill)]"
+                      )}
+                    >
+                      <NavVectorIcon
+                        iconKey={item.icon}
+                        size={14}
+                        className="opacity-75"
+                      />
+                      <span>{item.label}</span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
             </div>
-            <ul className="space-y-0.5">
-              {SYSTEM_OBSERVABILITY_LINKS.map((item) => (
-                <li key={item.href}>
-                  <Link
-                    href={item.href}
-                    onClick={onClose}
-                    className={cn(
-                      "flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs transition-colors",
-                      pathname === item.href
-                        ? "bg-[var(--ws-accent-soft)] text-[var(--ws-accent-text)] font-semibold"
-                        : "text-[var(--ws-text-secondary)] hover:text-[var(--ws-text-primary)] hover:bg-[var(--nav-hover-pill)]"
-                    )}
-                  >
-                    <NavVectorIcon
-                      iconKey={item.icon}
-                      size={14}
-                      className="opacity-75"
-                    />
-                    <span>{item.label}</span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
           </div>
         </nav>
 
@@ -687,10 +747,12 @@ function MobileDrawer({
             </div>
             <div className="min-w-0">
               <p className="text-xs font-medium text-[var(--ws-text-primary)] truncate">
-                {session?.display_name || session?.name || "Analyst"}
+                {session?.display_name || session?.name || "Guest Visitor"}
               </p>
               <p className="text-[10px] text-[var(--ws-text-muted)] font-mono truncate">
-                {session?.role || "MEMBER"} · {session?.tenant_id || "default"}
+                {session
+                  ? `${session.role || "MEMBER"} · ${session.tenant_id || "default"}`
+                  : "UNAUTHENTICATED · public"}
               </p>
             </div>
           </div>
@@ -709,14 +771,13 @@ const PROFILE_MENU_ITEMS: Array<{
   label: string;
   icon: NavIconKey;
 }> = [
-  { href: "/workspace", label: "Daily Workspace", icon: "workspace" },
-  { href: "/watchlists", label: "Custom Watchlists", icon: "watchlists" },
-  { href: "/alerts", label: "Alerts Center", icon: "alerts" },
-  { href: "/coverage", label: "Platform Coverage Audit", icon: "coverage" },
-  { href: "/live-discovery", label: "Live Intake Feed", icon: "feed" },
-  { href: "/settings", label: "Settings & RBAC", icon: "settings" },
-  { href: "/onboarding", label: "Onboarding Tour", icon: "ai" },
-];
+    { href: "/workspace", label: "Daily Workspace", icon: "workspace" },
+    { href: "/watchlists", label: "Custom Watchlists", icon: "watchlists" },
+    { href: "/alerts", label: "Alerts Center", icon: "alerts" },
+    { href: "/coverage", label: "Platform Coverage Audit", icon: "coverage" },
+    { href: "/settings", label: "Settings & RBAC", icon: "settings" },
+    { href: "/onboarding", label: "Onboarding Tour", icon: "ai" },
+  ];
 
 // ---------------------------------------------------------------------------
 // Main TopNavbar Component
@@ -736,13 +797,11 @@ export function TopNavbar() {
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [session, setSession] = useState<UserSession | null>(null);
+  const [authResolved, setAuthResolved] = useState(false);
   const [uploadModalOpen, setUploadModalOpen] = useState(false);
-  const [monitoringOverview, setMonitoringOverview] = useState<{
-    total_sources?: number;
-    enabled_sources?: number;
-    system_status?: string;
-  } | null>(null);
-  const [monitoringLoading, setMonitoringLoading] = useState(true);
+  const [freshnessSummary, setFreshnessSummary] =
+    useState<FreshnessResponse | null>(null);
+  const [freshnessLoading, setFreshnessLoading] = useState(true);
   const [isScrolled, setIsScrolled] = useState(false);
   const [navHidden, setNavHidden] = useState(false);
   const [pointerActive, setPointerActive] = useState(false);
@@ -855,50 +914,70 @@ export function TopNavbar() {
     };
   }, [isOnboarding]);
 
-  // Load authenticated user session
+  // Load backend-verified authenticated user session (never trust localStorage auth_user)
   useEffect(() => {
     if (isOnboarding || typeof window === "undefined") return;
     let cancelled = false;
-    const stored = localStorage.getItem("auth_user");
-    if (stored) {
-      Promise.resolve().then(() => {
-        if (cancelled) return;
-        try {
-          setSession(JSON.parse(stored) as UserSession);
-        } catch {
-          /* ignore malformed cache */
-        }
-      });
-    }
-    authApi
-      .getMe()
-      .then((user) => {
-        if (!cancelled) setSession(user);
-      })
-      .catch(() => {});
+
+    const syncVerifiedSession = (resetBeforeFetch: boolean) => {
+      if (resetBeforeFetch && !cancelled) {
+        setAuthResolved(false);
+      }
+      try {
+        window.localStorage.removeItem("auth_user");
+        window.localStorage.removeItem("auth_token");
+      } catch {
+        // Ignore storage restrictions
+      }
+      authApi
+        .getMe()
+        .then((user) => {
+          if (cancelled) return;
+          if (isVerifiedAuthenticatedSession(user)) {
+            setSession(user);
+          } else {
+            setSession(null);
+          }
+          setAuthResolved(true);
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setSession(null);
+            setAuthResolved(true);
+          }
+        });
+    };
+
+    syncVerifiedSession(false);
+    const unsubscribe = onAuthSessionChange(() => syncVerifiedSession(true));
     return () => {
       cancelled = true;
+      unsubscribe();
     };
   }, [isOnboarding]);
 
-  // Fetch real monitoring telemetry pulse
+  // Fetch sanitized public dataset freshness (never polls admin-only /monitoring/overview)
   useEffect(() => {
     if (isOnboarding) return;
     let isMounted = true;
-    const fetchHealth = async () => {
+    const fetchFreshness = async () => {
       try {
-        setMonitoringLoading(true);
-        const data = await monitoringApi.getOverview();
-        if (isMounted) setMonitoringOverview(data);
+        setFreshnessLoading(true);
+        if (typeof monitoringApi.getFreshness === "function") {
+          const data = await monitoringApi.getFreshness();
+          if (isMounted) setFreshnessSummary(data);
+        } else if (isMounted) {
+          setFreshnessSummary(null);
+        }
       } catch {
-        if (isMounted) setMonitoringOverview(null);
+        if (isMounted) setFreshnessSummary(null);
       } finally {
-        if (isMounted) setMonitoringLoading(false);
+        if (isMounted) setFreshnessLoading(false);
       }
     };
 
-    fetchHealth();
-    const interval = setInterval(fetchHealth, 60000);
+    fetchFreshness();
+    const interval = setInterval(fetchFreshness, 60000);
     return () => {
       isMounted = false;
       clearInterval(interval);
@@ -947,6 +1026,13 @@ export function TopNavbar() {
         );
       }
       if (group.children) {
+        if (
+          group.id === "legislation" &&
+          !!pathname &&
+          (pathname === "/states" || pathname.startsWith("/states/"))
+        ) {
+          return true;
+        }
         return group.children.some(
           (c) =>
             pathname === c.href ||
@@ -1028,42 +1114,55 @@ export function TopNavbar() {
     setPointerActive(false);
   }, []);
 
-  // Telemetry pulse status
+  const isVerifiedAdmin = React.useMemo(
+    () => authResolved && isVerifiedAdminSession(session),
+    [authResolved, session]
+  );
+
+  // Public dataset freshness indicator (derived strictly from sanitized GET /api/v1/freshness)
   const pulseInfo = React.useMemo(() => {
-    if (monitoringLoading && !monitoringOverview) {
+    if (freshnessLoading && !freshnessSummary) {
       return { text: "Checking...", status: "loading" as const };
     }
-    if (
-      !monitoringOverview ||
-      typeof monitoringOverview.total_sources !== "number"
-    ) {
+    if (!freshnessSummary) {
       return { text: "Status Unknown", status: "unknown" as const };
     }
-    const total = monitoringOverview.total_sources;
-    const enabled = monitoringOverview.enabled_sources ?? total;
+    const totalAvailable = Math.max(
+      0,
+      (freshnessSummary.total_datasets ?? 0) -
+      (freshnessSummary.not_available_count ?? 0)
+    );
+    const activeCount =
+      (freshnessSummary.live_count ?? 0) + (freshnessSummary.recent_count ?? 0);
     const isDegraded =
-      monitoringOverview.system_status &&
-      monitoringOverview.system_status !== "OPERATIONAL";
+      freshnessSummary.overall_status &&
+      freshnessSummary.overall_status !== "LIVE";
     return {
-      text: `${enabled}/${total} Active`,
+      text:
+        totalAvailable > 0
+          ? `${activeCount}/${totalAvailable} Active`
+          : isDegraded
+            ? "Delayed"
+            : "Data Active",
       status: isDegraded ? ("degraded" as const) : ("healthy" as const),
     };
-  }, [monitoringOverview, monitoringLoading]);
+  }, [freshnessSummary, freshnessLoading]);
 
   // Authenticated user monogram for CollabToolbar
   const authenticatedUser = React.useMemo<Collaborator>(() => {
     const initial = getAuthenticatedUserInitial(session);
-    const displayName =
-      (session?.display_name && session.display_name.trim()) ||
-      (session?.name && session.name.trim()) ||
-      (session?.email && session.email.split("@")[0]) ||
-      "Institutional Analyst";
+    const displayName = session
+      ? (session.display_name && session.display_name.trim()) ||
+      (session.name && session.name.trim()) ||
+      (session.email && session.email.split("@")[0]) ||
+      "Authenticated User"
+      : "Guest Visitor";
 
     return {
       name: displayName,
       initials: initial,
-      role: session?.role || "MEMBER",
-      tenantId: session?.tenant_id || "default",
+      role: session?.role || "GUEST",
+      tenantId: session?.tenant_id || "public",
       email: session?.email,
     };
   }, [session]);
@@ -1216,9 +1315,9 @@ export function TopNavbar() {
                       style={
                         isActive
                           ? {
-                              background: "var(--nav-active-lens)",
-                              boxShadow: "var(--nav-active-lens-shadow)",
-                            }
+                            background: "var(--nav-active-lens)",
+                            boxShadow: "var(--nav-active-lens-shadow)",
+                          }
                           : undefined
                       }
                       className={cn(
@@ -1285,9 +1384,9 @@ export function TopNavbar() {
                       style={
                         isActive && !isOpen
                           ? {
-                              background: "var(--nav-active-lens)",
-                              boxShadow: "var(--nav-active-lens-shadow)",
-                            }
+                            background: "var(--nav-active-lens)",
+                            boxShadow: "var(--nav-active-lens-shadow)",
+                          }
                           : undefined
                       }
                       className={cn(
@@ -1326,243 +1425,294 @@ export function TopNavbar() {
               })}
             </nav>
 
-          {/* 3. Right Utility Cluster — Unified 34px Height & Zero Overlap across All Widths */}
-          <div className="flex items-center gap-[5px] min-[1360px]:gap-[7px] ml-auto shrink-0">
-            {/* Command Palette Trigger (⌘K) — crisp icon pill below 1360px, [🔍 ⌘K] at 1360px+, full [🔍 Search ⌘K] at 1480px+ */}
-            <button
-              type="button"
-              onClick={() => setCommandPaletteOpen(true)}
-              className={cn(
-                "group inline-flex items-center justify-center gap-[6px] min-[1480px]:gap-[8px] h-[34px] min-w-[34px] px-[9px] min-[1360px]:px-[10px] min-[1480px]:px-[13px] rounded-full text-xs cursor-pointer shrink-0",
-                "bg-[var(--nav-control-bg)] border border-[var(--nav-control-border)]",
-                "text-[var(--ws-text-muted)] hover:text-[var(--ws-text-primary)]",
-                "hover:bg-[var(--nav-control-hover)] hover:border-[var(--nav-control-border-hover)]",
-                "transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ws-accent)]"
-              )}
-              aria-label="Open command palette (⌘K)"
-              id="global-search-btn"
-            >
-              <SearchIcon
-                size={13}
-                className="text-[var(--ws-text-muted)] group-hover:text-[var(--ws-text-primary)] transition-colors"
-              />
-              <span className="hidden min-[1480px]:inline text-[12px] leading-none text-[var(--ws-text-muted)] group-hover:text-[var(--ws-text-secondary)] transition-colors">
-                Search
-              </span>
-              <kbd className="hidden min-[1360px]:inline-flex items-center px-[5px] py-[2.5px] text-[9.5px] font-mono rounded-[6px] bg-[var(--nav-icon-well)] border border-[var(--nav-control-border)] text-[var(--ws-text-muted)] leading-none">
-                ⌘K
-              </kbd>
-            </button>
-
-            {/* Live Monitoring Telemetry (Quiet Ghost Status with Radar Ping) */}
-            <Link
-              href="/monitoring"
-              className={cn(
-                "hidden md:inline-flex items-center gap-[6px] h-[34px] px-[7px] min-[1400px]:px-[10px] rounded-full text-[10.5px] min-[1400px]:text-[11px] font-mono tabular-nums shrink-0",
-                "text-[var(--ws-text-muted)] hover:text-[var(--ws-text-primary)] hover:bg-[var(--nav-hover-pill)]",
-                "transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ws-accent)]"
-              )}
-              title="Real-time legislative source health"
-            >
-              <span className="relative flex h-[7px] w-[7px] shrink-0">
-                {pulseInfo.status === "healthy" && (
-                  <span className="nav-radar-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+            {/* 3. Right Utility Cluster — Unified 34px Height & Zero Overlap across All Widths */}
+            <div className="flex items-center gap-[5px] min-[1360px]:gap-[7px] ml-auto shrink-0">
+              {/* Command Palette Trigger (⌘K) — crisp icon pill below 1360px, [🔍 ⌘K] at 1360px+, full [🔍 Search ⌘K] at 1480px+ */}
+              <button
+                type="button"
+                onClick={() => setCommandPaletteOpen(true)}
+                className={cn(
+                  "group inline-flex items-center justify-center gap-[6px] min-[1480px]:gap-[8px] h-[34px] min-w-[34px] px-[9px] min-[1360px]:px-[10px] min-[1480px]:px-[13px] rounded-full text-xs cursor-pointer shrink-0",
+                  "bg-[var(--nav-control-bg)] border border-[var(--nav-control-border)]",
+                  "text-[var(--ws-text-muted)] hover:text-[var(--ws-text-primary)]",
+                  "hover:bg-[var(--nav-control-hover)] hover:border-[var(--nav-control-border-hover)]",
+                  "transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ws-accent)]"
                 )}
-                {pulseInfo.status === "degraded" && (
-                  <span className="nav-radar-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75" />
-                )}
-                <span
-                  className={cn(
-                    "relative inline-flex rounded-full h-[7px] w-[7px]",
-                    pulseInfo.status === "healthy"
-                      ? "bg-emerald-500"
-                      : pulseInfo.status === "degraded"
-                      ? "bg-amber-500"
-                      : "bg-slate-400"
-                  )}
+                aria-label="Open command palette (⌘K)"
+                id="global-search-btn"
+              >
+                <SearchIcon
+                  size={13}
+                  className="text-[var(--ws-text-muted)] group-hover:text-[var(--ws-text-primary)] transition-colors"
                 />
-              </span>
-              <span className="tracking-tight font-medium whitespace-nowrap leading-none">
-                {pulseInfo.text}
-              </span>
-            </Link>
+                <span className="hidden min-[1480px]:inline text-[12px] leading-none text-[var(--ws-text-muted)] group-hover:text-[var(--ws-text-secondary)] transition-colors">
+                  Search
+                </span>
+                <kbd className="hidden min-[1360px]:inline-flex items-center px-[5px] py-[2.5px] text-[9.5px] font-mono rounded-[6px] bg-[var(--nav-icon-well)] border border-[var(--nav-control-border)] text-[var(--ws-text-muted)] leading-none">
+                  ⌘K
+                </kbd>
+              </button>
 
-            {/* Subtle Optical Divider */}
-            <span
-              aria-hidden="true"
-              className="hidden sm:block h-[18px] w-[1px] bg-[var(--nav-border)] shrink-0"
-            />
+              {/* Public Data Freshness Indicator (Admin links to /monitoring; ordinary visitors link to /latest-bills) */}
+              <Link
+                href={isVerifiedAdmin ? "/monitoring" : "/latest-bills"}
+                className={cn(
+                  "hidden md:inline-flex items-center gap-[6px] h-[34px] px-[7px] min-[1400px]:px-[10px] rounded-full text-[10.5px] min-[1400px]:text-[11px] font-mono tabular-nums shrink-0",
+                  "text-[var(--ws-text-muted)] hover:text-[var(--ws-text-primary)] hover:bg-[var(--nav-hover-pill)]",
+                  "transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ws-accent)]"
+                )}
+                title={
+                  isVerifiedAdmin
+                    ? "Real-time legislative monitoring center"
+                    : "Public legislative data freshness"
+                }
+              >
+                <span className="relative flex h-[7px] w-[7px] shrink-0">
+                  {pulseInfo.status === "healthy" && (
+                    <span className="nav-radar-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+                  )}
+                  {pulseInfo.status === "degraded" && (
+                    <span className="nav-radar-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75" />
+                  )}
+                  <span
+                    className={cn(
+                      "relative inline-flex rounded-full h-[7px] w-[7px]",
+                      pulseInfo.status === "healthy"
+                        ? "bg-emerald-500"
+                        : pulseInfo.status === "degraded"
+                          ? "bg-amber-500"
+                          : "bg-slate-400"
+                    )}
+                  />
+                </span>
+                <span className="tracking-tight font-medium whitespace-nowrap leading-none">
+                  {pulseInfo.text}
+                </span>
+              </Link>
 
-            {/* Notifications Bell with Hover Micro-Swing */}
-            <Link
-              href="/notifications"
-              className={cn(
-                "group relative inline-flex h-[34px] w-[34px] items-center justify-center rounded-full shrink-0",
-                "text-[var(--ws-text-muted)] hover:text-[var(--ws-text-primary)] hover:bg-[var(--nav-hover-pill)]",
-                "transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ws-accent)]"
-              )}
-              aria-label="Notifications"
-            >
-              <AlertsIcon size={15} className="nav-bell-icon" />
-            </Link>
-
-            {/* Animated Sliding Theme Switcher */}
-            <ThemeSwitcher size="sm" className="hidden sm:inline-grid" />
-
-            {/* Collaboration Capsule & Secondary Account Popover */}
-            <div className="relative shrink-0" ref={profileRef}>
-              <CollabToolbar
-                groups={[["chat"], "avatar", ["upload", "menu"]]}
-                userAvatar={authenticatedUser}
-                avatars={[authenticatedUser]}
-                actionProps={{
-                  chat: {
-                    onClick: () => router.push("/ai-analyst"),
-                    isActive: pathname === "/ai-analyst",
-                    ariaLabel: "Grounded AI Analyst (/ai-analyst)",
-                    title: "Open Grounded AI Analyst Terminal (/ai-analyst)",
-                  },
-                  upload: {
-                    onClick: () => setUploadModalOpen(true),
-                    ariaLabel: "Import Holdings CSV/JSON",
-                    title: "Import Portfolio Holdings (CSV/JSON)",
-                  },
-                  menu: {
-                    onClick: () => setProfileOpen((prev) => !prev),
-                    isActive: profileOpen,
-                    ariaLabel: "Secondary Header Menu",
-                    title: "Account & Secondary Workspace Actions",
-                  },
-                }}
-                onAvatarClick={() => setProfileOpen((prev) => !prev)}
+              {/* Subtle Optical Divider */}
+              <span
+                aria-hidden="true"
+                className="hidden sm:block h-[18px] w-[1px] bg-[var(--nav-border)] shrink-0"
               />
 
-              {profileOpen && (
-                <div
-                  role="menu"
-                  aria-label="User account and secondary workspace actions"
-                  className="nav-glass-popover nav-popover-enter-right absolute right-0 mt-[10px] w-[260px] rounded-[16px] overflow-hidden z-50"
-                >
-                  {/* Profile Header */}
-                  <div className="flex items-center gap-[12px] px-[16px] py-[14px] border-b border-[var(--nav-border)]">
-                    <div className="h-[36px] w-[36px] rounded-full border border-[var(--nav-control-border-hover)] bg-[var(--nav-control-hover)] flex items-center justify-center text-xs font-semibold text-[var(--ws-text-primary)] shrink-0">
-                      {authenticatedUser.initials}
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <p className="font-semibold text-[var(--ws-text-primary)] text-[13px] truncate leading-tight">
-                        {session?.display_name || "Institutional Analyst"}
-                      </p>
-                      <p className="text-[11px] text-[var(--ws-text-muted)] truncate mt-[2px]">
-                        {session?.email || "analyst@institutional.org"}
-                      </p>
-                      <div className="mt-[6px] flex items-center gap-[6px]">
-                        <span className="text-[9.5px] font-mono px-[6px] py-[2px] rounded-[5px] bg-[var(--ws-accent-soft)] text-[var(--ws-accent-text)] border border-[var(--ws-accent-border)] uppercase font-semibold leading-none">
-                          {session?.role || "MEMBER"}
-                        </span>
-                        <span className="text-[10px] text-[var(--ws-text-faint)] font-mono truncate">
-                          {session?.tenant_id || "default"}
-                        </span>
+              {/* Notifications Bell with Hover Micro-Swing */}
+              <Link
+                href="/notifications"
+                className={cn(
+                  "group relative inline-flex h-[34px] w-[34px] items-center justify-center rounded-full shrink-0",
+                  "text-[var(--ws-text-muted)] hover:text-[var(--ws-text-primary)] hover:bg-[var(--nav-hover-pill)]",
+                  "transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ws-accent)]"
+                )}
+                aria-label="Notifications"
+              >
+                <AlertsIcon size={15} className="nav-bell-icon" />
+              </Link>
+
+              {/* Animated Sliding Theme Switcher */}
+              <ThemeSwitcher size="sm" className="hidden sm:inline-grid" />
+
+              {/* Collaboration Capsule & Secondary Account Popover */}
+              <div className="relative shrink-0" ref={profileRef}>
+                <CollabToolbar
+                  groups={[["chat"], "avatar", ["upload", "menu"]]}
+                  userAvatar={authenticatedUser}
+                  avatars={[authenticatedUser]}
+                  actionProps={{
+                    chat: {
+                      onClick: () => router.push("/ai-analyst"),
+                      isActive: pathname === "/ai-analyst",
+                      ariaLabel: "Grounded AI Analyst (/ai-analyst)",
+                      title: "Open Grounded AI Analyst Terminal (/ai-analyst)",
+                    },
+                    upload: {
+                      onClick: () => setUploadModalOpen(true),
+                      ariaLabel: "Import Holdings CSV/JSON",
+                      title: "Import Portfolio Holdings (CSV/JSON)",
+                    },
+                    menu: {
+                      onClick: () => setProfileOpen((prev) => !prev),
+                      isActive: profileOpen,
+                      ariaLabel: "Secondary Header Menu",
+                      title: "Account & Secondary Workspace Actions",
+                    },
+                  }}
+                  onAvatarClick={() => setProfileOpen((prev) => !prev)}
+                />
+
+                {profileOpen && (
+                  <div
+                    role="menu"
+                    aria-label="User account and secondary workspace actions"
+                    className="nav-glass-popover nav-popover-enter-right absolute right-0 mt-[10px] w-[260px] rounded-[16px] overflow-hidden z-50"
+                  >
+                    {/* Profile Header */}
+                    <div className="flex items-center gap-[12px] px-[16px] py-[14px] border-b border-[var(--nav-border)]">
+                      <div className="h-[36px] w-[36px] rounded-full border border-[var(--nav-control-border-hover)] bg-[var(--nav-control-hover)] flex items-center justify-center text-xs font-semibold text-[var(--ws-text-primary)] shrink-0">
+                        {authenticatedUser.initials}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="font-semibold text-[var(--ws-text-primary)] text-[13px] truncate leading-tight">
+                          {session?.display_name || session?.name || "Guest Visitor"}
+                        </p>
+                        <p className="text-[11px] text-[var(--ws-text-muted)] truncate mt-[2px]">
+                          {session?.email || "Not signed in"}
+                        </p>
+                        <div className="mt-[6px] flex items-center gap-[6px]">
+                          <span className="text-[9.5px] font-mono px-[6px] py-[2px] rounded-[5px] bg-[var(--ws-accent-soft)] text-[var(--ws-accent-text)] border border-[var(--ws-accent-border)] uppercase font-semibold leading-none">
+                            {session?.role || "GUEST"}
+                          </span>
+                          <span className="text-[10px] text-[var(--ws-text-faint)] font-mono truncate">
+                            {session?.tenant_id || "public"}
+                          </span>
+                        </div>
                       </div>
                     </div>
-                  </div>
 
-                  {/* Secondary Navigation Actions */}
-                  <div className="p-[6px] text-xs">
-                    {PROFILE_MENU_ITEMS.map((item, idx) => {
-                      const isActive = pathname === item.href;
-                      return (
+                    {/* Secondary Navigation Actions */}
+                    <div className="p-[6px] text-xs">
+                      {PROFILE_MENU_ITEMS.map((item, idx) => {
+                        const isActive = pathname === item.href;
+                        return (
+                          <Link
+                            key={item.href}
+                            href={item.href}
+                            onClick={() => setProfileOpen(false)}
+                            role="menuitem"
+                            style={{ "--nav-item-idx": idx } as React.CSSProperties}
+                            className={cn(
+                              "nav-item-stagger flex items-center gap-[10px] px-[12px] py-[8px] rounded-[10px] transition-colors duration-150",
+                              isActive
+                                ? "bg-[var(--ws-accent-soft)] text-[var(--ws-accent-text)] font-medium"
+                                : "text-[var(--ws-text-secondary)] hover:bg-[var(--nav-hover-pill)] hover:text-[var(--ws-text-primary)]"
+                            )}
+                          >
+                            <NavVectorIcon
+                              iconKey={item.icon}
+                              size={14}
+                              className="opacity-75"
+                            />
+                            <span>{item.label}</span>
+                          </Link>
+                        );
+                      })}
+                    </div>
+
+                    {/* Admin-Only Operational Tools (Never shown while loading or to non-admin roles) */}
+                    {isVerifiedAdmin && (
+                      <div
+                        data-testid="desktop-admin-nav-section"
+                        className="border-t border-[var(--nav-border)] p-[6px] text-xs"
+                      >
+                        <div className="flex items-center justify-between px-[12px] pt-[4px] pb-[6px]">
+                          <span className="text-[10px] font-semibold uppercase tracking-[0.11em] text-[var(--ws-accent-text)]">
+                            Administration
+                          </span>
+                          <span className="text-[9px] font-mono font-semibold uppercase px-[5px] py-[1.5px] rounded bg-[var(--ws-accent-soft)] text-[var(--ws-accent-text)] border border-[var(--ws-accent-border)]">
+                            {session?.role || "ADMIN"}
+                          </span>
+                        </div>
+                        {ADMIN_OPERATIONAL_LINKS.map((item, idx) => {
+                          const isActive = pathname === item.href;
+                          return (
+                            <Link
+                              key={item.href}
+                              href={item.href}
+                              onClick={() => setProfileOpen(false)}
+                              role="menuitem"
+                              style={{ "--nav-item-idx": idx } as React.CSSProperties}
+                              className={cn(
+                                "nav-item-stagger flex items-center justify-between gap-[10px] px-[12px] py-[8px] rounded-[10px] transition-colors duration-150",
+                                isActive
+                                  ? "bg-[var(--ws-accent-soft)] text-[var(--ws-accent-text)] font-medium"
+                                  : "text-[var(--ws-text-secondary)] hover:bg-[var(--nav-hover-pill)] hover:text-[var(--ws-text-primary)]"
+                              )}
+                            >
+                              <span className="flex items-center gap-[10px] truncate">
+                                <NavVectorIcon
+                                  iconKey={item.icon}
+                                  size={14}
+                                  className="opacity-80 text-[var(--ws-accent-text)]"
+                                />
+                                <span className="truncate">{item.label}</span>
+                              </span>
+                              <span className="text-[9px] font-mono font-semibold uppercase tracking-wider px-[5px] py-[1.5px] rounded bg-[var(--nav-icon-well)] border border-[var(--nav-control-border)] text-[var(--ws-text-muted)] shrink-0">
+                                {item.badge}
+                              </span>
+                            </Link>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {/* Session Footer */}
+                    <div className="border-t border-[var(--nav-border)] p-[6px] text-xs">
+                      {session ? (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            setProfileOpen(false);
+                            await authApi.logout();
+                            router.push("/login");
+                          }}
+                          role="menuitem"
+                          className="w-full flex items-center gap-[10px] px-[12px] py-[8px] rounded-[10px] text-rose-500 dark:text-rose-400 hover:bg-rose-500/10 transition-colors text-left font-medium cursor-pointer"
+                        >
+                          <svg
+                            className="h-[14px] w-[14px]"
+                            fill="none"
+                            viewBox="0 0 24 24"
+                            stroke="currentColor"
+                            strokeWidth={1.85}
+                            aria-hidden="true"
+                          >
+                            <path
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"
+                            />
+                          </svg>
+                          <span>Sign Out</span>
+                        </button>
+                      ) : (
                         <Link
-                          key={item.href}
-                          href={item.href}
+                          href="/login"
                           onClick={() => setProfileOpen(false)}
                           role="menuitem"
-                          style={{ "--nav-item-idx": idx } as React.CSSProperties}
-                          className={cn(
-                            "nav-item-stagger flex items-center gap-[10px] px-[12px] py-[8px] rounded-[10px] transition-colors duration-150",
-                            isActive
-                              ? "bg-[var(--ws-accent-soft)] text-[var(--ws-accent-text)] font-medium"
-                              : "text-[var(--ws-text-secondary)] hover:bg-[var(--nav-hover-pill)] hover:text-[var(--ws-text-primary)]"
-                          )}
+                          className="flex items-center gap-[10px] px-[12px] py-[8px] rounded-[10px] text-[var(--ws-accent-text)] hover:bg-[var(--ws-accent-soft)] transition-colors font-medium"
                         >
-                          <NavVectorIcon
-                            iconKey={item.icon}
-                            size={14}
-                            className="opacity-75"
-                          />
-                          <span>{item.label}</span>
+                          Sign In / Register
                         </Link>
-                      );
-                    })}
+                      )}
+                    </div>
                   </div>
+                )}
+              </div>
 
-                  {/* Session Footer */}
-                  <div className="border-t border-[var(--nav-border)] p-[6px] text-xs">
-                    {session ? (
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          setProfileOpen(false);
-                          await authApi.logout();
-                          router.push("/login");
-                        }}
-                        role="menuitem"
-                        className="w-full flex items-center gap-[10px] px-[12px] py-[8px] rounded-[10px] text-rose-500 dark:text-rose-400 hover:bg-rose-500/10 transition-colors text-left font-medium cursor-pointer"
-                      >
-                        <svg
-                          className="h-[14px] w-[14px]"
-                          fill="none"
-                          viewBox="0 0 24 24"
-                          stroke="currentColor"
-                          strokeWidth={1.85}
-                          aria-hidden="true"
-                        >
-                          <path
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"
-                          />
-                        </svg>
-                        <span>Sign Out</span>
-                      </button>
-                    ) : (
-                      <Link
-                        href="/login"
-                        onClick={() => setProfileOpen(false)}
-                        role="menuitem"
-                        className="flex items-center gap-[10px] px-[12px] py-[8px] rounded-[10px] text-[var(--ws-accent-text)] hover:bg-[var(--ws-accent-soft)] transition-colors font-medium"
-                      >
-                        Sign In / Register
-                      </Link>
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Mobile Hamburger Trigger */}
-            <button
-              type="button"
-              onClick={() => setMobileOpen(true)}
-              className="lg:hidden inline-flex h-[34px] w-[34px] items-center justify-center rounded-full text-[var(--ws-text-secondary)] hover:text-[var(--ws-text-primary)] hover:bg-[var(--nav-hover-pill)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ws-accent)] cursor-pointer shrink-0"
-              aria-label="Open navigation menu"
-            >
-              <svg
-                className="h-[16px] w-[16px]"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-                strokeWidth={1.9}
-                aria-hidden="true"
+              {/* Mobile Hamburger Trigger */}
+              <button
+                type="button"
+                onClick={() => setMobileOpen(true)}
+                className="lg:hidden inline-flex h-[34px] w-[34px] items-center justify-center rounded-full text-[var(--ws-text-secondary)] hover:text-[var(--ws-text-primary)] hover:bg-[var(--nav-hover-pill)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ws-accent)] cursor-pointer shrink-0"
+                aria-label="Open navigation menu"
               >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M4 7h16M4 12h16M4 17h16"
-                />
-              </svg>
-            </button>
+                <svg
+                  className="h-[16px] w-[16px]"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                  strokeWidth={1.9}
+                  aria-hidden="true"
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    d="M4 7h16M4 12h16M4 17h16"
+                  />
+                </svg>
+              </button>
+            </div>
           </div>
-        </div>
         </div>
       </header>
 
@@ -1571,12 +1721,14 @@ export function TopNavbar() {
         open={mobileOpen}
         onClose={() => setMobileOpen(false)}
         session={session}
+        isVerifiedAdmin={isVerifiedAdmin}
       />
 
       {/* Command Palette (⌘K) Modal */}
       <CommandPalette
         open={commandPaletteOpen}
         onClose={() => setCommandPaletteOpen(false)}
+        isVerifiedAdmin={isVerifiedAdmin}
       />
 
       {/* Portfolio Holdings Upload Modal */}

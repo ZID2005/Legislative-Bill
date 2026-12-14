@@ -86,6 +86,14 @@ class StartupValidationReport:
         }
 
 
+class StartupValidationError(RuntimeError):
+    """Raised when critical startup validation fails and cannot proceed safely."""
+
+    def __init__(self, message: str, report: "StartupValidationReport") -> None:
+        super().__init__(message)
+        self.report = report
+
+
 class StartupValidator:
     """Evaluates system readiness before API and scheduler activation."""
 
@@ -95,10 +103,16 @@ class StartupValidator:
     def run_validation(self, strict: Optional[bool] = None) -> StartupValidationReport:
         """
         Execute all startup verification checks.
-        If strict is True (default in production), any CRITICAL check failure raises RuntimeError.
+
+        Strict enforcement (Task 1.20B-A3):
+        - Outside explicit development mode (ENV='development' & AUTH_PROVIDER='development'),
+          critical failures ALWAYS block startup regardless of ``strict=False`` or
+          ``STARTUP_VALIDATION_STRICT``.
         """
-        is_prod = settings.ENV.lower() == "production"
-        is_strict = strict if strict is not None else (is_prod and getattr(settings, "STARTUP_VALIDATION_STRICT", True))
+        from api.auth.provider import is_explicit_development_env
+
+        is_explicit_dev = is_explicit_development_env()
+        is_strict = True if not is_explicit_dev else bool(strict)
 
         checks: list[StartupCheck] = []
 
@@ -174,15 +188,50 @@ class StartupValidator:
 
         if not can_start and is_strict:
             failed_msgs = "; ".join(c.message for c in checks if c.level == CheckLevel.CRITICAL and c.status == CheckStatus.FAILED)
-            raise RuntimeError(f"Production startup blocked by critical validation failures: {failed_msgs}")
+            raise StartupValidationError(
+                f"Production startup blocked by critical validation failures: {failed_msgs}",
+                report=report,
+            )
 
         return report
 
     def _check_configuration(self) -> StartupCheck:
         """Verify essential configuration parameters exist and are secure."""
         try:
+            from api.auth.provider import VALID_ENVIRONMENTS, is_explicit_development_env
+
+            provenance = settings.get_security_config_provenance()
+            env_source = provenance.get("ENV", {}).get("source", "missing")
+            dotenv_loaded = bool(getattr(settings, "DOTENV_LOADED", False))
+
+            if (
+                not is_explicit_development_env()
+                and dotenv_loaded
+                and "ENV" not in settings.__dict__
+            ):
+                return StartupCheck(
+                    name="Configuration Security",
+                    level=CheckLevel.CRITICAL,
+                    status=CheckStatus.FAILED,
+                    message="Local .env file loading is prohibited outside explicit development mode.",
+                    details={"env_source": env_source, "dotenv_loaded": dotenv_loaded},
+                )
+
+            env_name = (getattr(settings, "ENV", "") or "").strip().lower()
+            if not env_name or env_name not in VALID_ENVIRONMENTS:
+                return StartupCheck(
+                    name="Configuration Security",
+                    level=CheckLevel.CRITICAL,
+                    status=CheckStatus.FAILED,
+                    message=(
+                        f"ENV {env_name!r} is missing or invalid; expected one of "
+                        f"{sorted(VALID_ENVIRONMENTS)}."
+                    ),
+                    details={"env_source": env_source, "dotenv_loaded": dotenv_loaded},
+                )
+
             cors_origins = getattr(settings, "API_CORS_ORIGINS", [])
-            is_prod = settings.ENV.lower() == "production"
+            is_prod = env_name == "production"
 
             if is_prod and "*" in cors_origins:
                 return StartupCheck(
@@ -190,6 +239,7 @@ class StartupValidator:
                     level=CheckLevel.CRITICAL,
                     status=CheckStatus.FAILED,
                     message="CORS origin '*' is prohibited in production with credentialed auth.",
+                    details={"env_source": env_source, "dotenv_loaded": dotenv_loaded},
                 )
 
             return StartupCheck(
@@ -197,6 +247,7 @@ class StartupValidator:
                 level=CheckLevel.CRITICAL,
                 status=CheckStatus.PASSED,
                 message="Core settings loaded successfully with safe environment bounds.",
+                details={"env_source": env_source, "dotenv_loaded": dotenv_loaded},
             )
         except Exception as e:
             return StartupCheck(
@@ -414,9 +465,33 @@ class StartupValidator:
             )
 
     def _check_auth_provider(self) -> StartupCheck:
-        """Verify authentication provider and external IdP status."""
+        """Verify authentication provider, JWT security configuration, and external IdP status."""
         try:
-            from api.auth.provider import get_auth_provider, get_auth_provider_status
+            from api.auth.provider import (
+                get_auth_provider,
+                get_auth_provider_status,
+                validate_auth_configuration,
+            )
+
+            provenance = settings.get_security_config_provenance()
+            dotenv_loaded = bool(getattr(settings, "DOTENV_LOADED", False))
+            logger.info(
+                "Security config provenance: %s | dotenv_loaded=%s",
+                settings.format_security_config_provenance(),
+                dotenv_loaded,
+            )
+            details = {"provenance": provenance, "dotenv_loaded": dotenv_loaded}
+
+            auth_errors = validate_auth_configuration()
+            if auth_errors:
+                return StartupCheck(
+                    name="Auth Provider",
+                    level=CheckLevel.CRITICAL,
+                    status=CheckStatus.FAILED,
+                    message="; ".join(auth_errors),
+                    details=details,
+                )
+
             provider = get_auth_provider()
             st = get_auth_provider_status()
             idp_status = st.get("PRODUCTION_IDP_STATUS", "NOT_CONFIGURED")
@@ -426,6 +501,7 @@ class StartupValidator:
                 level=CheckLevel.CRITICAL,
                 status=CheckStatus.PASSED,
                 message=f"{provider.__class__.__name__} active | External IdP={idp_status}.",
+                details=details,
             )
         except Exception as e:
             return StartupCheck(

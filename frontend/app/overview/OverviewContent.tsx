@@ -27,7 +27,7 @@ import { formatNumber, formatDate } from "@/lib/utils";
 import type {
   BillSummaryItem,
   CompanySummaryItem,
-  MonitoringStatusResponse,
+  FreshnessResponse,
   PredictionItem,
 } from "@/types/api";
 
@@ -77,8 +77,8 @@ export default function OverviewContent() {
   const [companies, setCompanies] = useState<CompanySummaryItem[]>([]);
   const [companiesLoading, setCompaniesLoading] = useState(true);
 
-  const [monitoringStatus, setMonitoringStatus] = useState<MonitoringStatusResponse | null>(null);
-  const [monitoringLoading, setMonitoringLoading] = useState(true);
+  const [freshness, setFreshness] = useState<FreshnessResponse | null>(null);
+  const [freshnessLoading, setFreshnessLoading] = useState(true);
 
   useEffect(() => {
     let isMounted = true;
@@ -89,7 +89,7 @@ export default function OverviewContent() {
       .then((res) => {
         if (isMounted) setRecentBills(res.items);
       })
-      .catch(() => {})
+      .catch(() => { })
       .finally(() => {
         if (isMounted) setBillsLoading(false);
       });
@@ -100,7 +100,7 @@ export default function OverviewContent() {
       .then((res) => {
         if (isMounted) setPredictions(res.items);
       })
-      .catch(() => {})
+      .catch(() => { })
       .finally(() => {
         if (isMounted) setPredictionsLoading(false);
       });
@@ -111,21 +111,25 @@ export default function OverviewContent() {
       .then((res) => {
         if (isMounted) setCompanies(res.items);
       })
-      .catch(() => {})
+      .catch(() => { })
       .finally(() => {
         if (isMounted) setCompaniesLoading(false);
       });
 
-    // Fetch monitoring status
-    monitoringApi
-      .getStatus()
-      .then((res) => {
-        if (isMounted) setMonitoringStatus(res);
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (isMounted) setMonitoringLoading(false);
-      });
+    // Fetch sanitized public dataset freshness (never calls admin-only /monitoring/status)
+    if (typeof monitoringApi.getFreshness === "function") {
+      monitoringApi
+        .getFreshness()
+        .then((res) => {
+          if (isMounted) setFreshness(res);
+        })
+        .catch(() => { })
+        .finally(() => {
+          if (isMounted) setFreshnessLoading(false);
+        });
+    } else {
+      setFreshnessLoading(false);
+    }
 
     return () => {
       isMounted = false;
@@ -505,44 +509,40 @@ export default function OverviewContent() {
           </div>
         </div>
 
-        {/* Operational Status & Telemetry (40%) */}
+        {/* Public Data Freshness & Coverage (40%) */}
         <div className="lg:col-span-5 space-y-3">
           <div className="flex items-center justify-between pb-2 border-b border-[var(--border-default)]">
             <h3 className="text-sm font-bold uppercase tracking-wider text-[var(--text-secondary)]">
-              Operational Status &amp; Telemetry
+              Dataset Freshness &amp; Coverage
             </h3>
-            <Link href="/monitoring" className="text-xs text-blue-600 dark:text-blue-400 hover:underline">
-              Monitoring Center →
+            <Link href="/latest-bills" className="text-xs text-blue-600 dark:text-blue-400 hover:underline">
+              Latest Developments →
             </Link>
           </div>
 
           <div className="p-4 rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] space-y-3">
             <div className="flex items-center justify-between text-xs">
-              <span className="text-[var(--text-muted)]">Subsystem Status:</span>
+              <span className="text-[var(--text-muted)]">Freshness Status:</span>
               <span className="font-mono font-bold px-2 py-0.5 rounded bg-[var(--color-success-bg)] text-[var(--color-success)] border border-[var(--color-success-border)]">
-                {monitoringStatus?.system_status || "OPERATIONAL"}
+                {freshness?.overall_status === "LIVE"
+                  ? "OPERATIONAL"
+                  : freshness?.overall_status || (freshnessLoading ? "CHECKING" : "AVAILABLE")}
               </span>
             </div>
 
             <div className="flex items-center justify-between text-xs">
-              <span className="text-[var(--text-muted)]">Active Gazette Sources:</span>
+              <span className="text-[var(--text-muted)]">Active Verified Datasets:</span>
               <span className="font-mono font-semibold text-[var(--text-primary)]">
-                {monitoringStatus?.enabled_sources ?? 5} / {monitoringStatus?.total_sources ?? 5} Sources
+                {(freshness?.live_count ?? 0) + (freshness?.recent_count ?? 0)} /{" "}
+                {Math.max(0, (freshness?.total_datasets ?? 0) - (freshness?.not_available_count ?? 0))} Datasets
               </span>
             </div>
 
-            <div className="flex items-center justify-between text-xs">
-              <span className="text-[var(--text-muted)]">Last Run ID:</span>
-              <span className="font-mono text-[var(--text-secondary)] text-[11px]">
-                {monitoringStatus?.last_run_id || "run-001"}
-              </span>
-            </div>
-
-            {monitoringStatus?.last_run_timestamp && (
+            {freshness?.as_of && (
               <div className="flex items-center justify-between text-xs">
-                <span className="text-[var(--text-muted)]">Last Telemetry Run:</span>
+                <span className="text-[var(--text-muted)]">Last Checked:</span>
                 <span className="font-mono text-[var(--text-secondary)] text-[11px]">
-                  {formatDate(monitoringStatus.last_run_timestamp)}
+                  {formatDate(freshness.as_of)}
                 </span>
               </div>
             )}
@@ -608,7 +608,7 @@ export default function OverviewContent() {
             { href: "/risk", label: "Risk Matrix", icon: "⚠" },
             { href: "/anticipation", label: "Anticipation", icon: "⏱" },
             { href: "/companies", label: "Companies Universe", icon: "🏢" },
-            { href: "/monitoring", label: "Monitoring", icon: "📡" },
+            { href: "/latest-bills", label: "Latest Developments", icon: "📜" },
           ].map((item) => (
             <Link
               key={item.href}

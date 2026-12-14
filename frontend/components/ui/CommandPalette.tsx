@@ -1,4 +1,4 @@
-﻿/**
+/**
  * components/ui/CommandPalette.tsx
  * =================================
  * Task 8.31C — Institutional Command Palette (⌘K).
@@ -17,11 +17,17 @@ import React, { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { useSearch } from "@/hooks/useSearch";
-import { EpistemicBadge } from "@/components/ui/EpistemicBadge";
+import { authApi } from "@/lib/api/auth";
+import {
+  isVerifiedAdminSession,
+  onAuthSessionChange,
+} from "@/lib/auth/session";
 
 export interface CommandPaletteProps {
   open: boolean;
   onClose: () => void;
+  /** Backend-verified ADMIN/OWNER flag passed by TopNavbar; self-verified fail-closed when omitted. */
+  isVerifiedAdmin?: boolean;
 }
 
 interface CommandAction {
@@ -37,6 +43,7 @@ interface CommandAction {
 const SYSTEM_COMMANDS: CommandAction[] = [
   { id: "cmd_workspace", title: "Open Personalized Workspace", subtitle: "What changed since I last looked?", category: "system", route: "/workspace", icon: "🏛", badge: "DAILY HUB" },
   { id: "cmd_bills", title: "Open Legislative Directory", subtitle: "Canonical Central & State Acts Index", category: "system", route: "/bills", icon: "📜", badge: "INDEX" },
+  { id: "cmd_latest_bills", title: "Open Latest Legislative Developments", subtitle: "Recently introduced Central & State bills", category: "system", route: "/latest-bills", icon: "📰", badge: "LATEST" },
   { id: "cmd_explorer", title: "Open Legislative Explorer", subtitle: "Multi-facet discovery across 66 acts", category: "system", route: "/explorer", icon: "🔍", badge: "EXPLORE" },
   { id: "cmd_compare", title: "Open Bill Comparison Workbench", subtitle: "Side-by-side statutory diff", category: "system", route: "/bills/compare", icon: "⚖", badge: "TOOL" },
   { id: "cmd_predictions", title: "Open Market Predictions Engine", subtitle: "4,700 event-study records & horizons", category: "system", route: "/predictions", icon: "📈", badge: "ECONOMETRIC" },
@@ -49,20 +56,59 @@ const SYSTEM_COMMANDS: CommandAction[] = [
   { id: "cmd_portfolio", title: "Open Portfolio Exposure Workspace", subtitle: "Holdings exposure, CSV upload & impact", category: "system", route: "/portfolio", icon: "💼", badge: "PORTFOLIO" },
   { id: "cmd_reports", title: "Open Institutional Report Center", subtitle: "7 audit report templates (PDF/CSV)", category: "system", route: "/reports", icon: "📑", badge: "REPORTS" },
   { id: "cmd_ai", title: "Launch Grounded AI Analyst Terminal", subtitle: "Conversational research & citations", category: "system", route: "/ai-analyst", icon: "✦", badge: "AI" },
-  { id: "cmd_monitoring", title: "Open Legislative Monitoring Center", subtitle: "Source crawlers, check history & diffs", category: "system", route: "/monitoring", icon: "📡", badge: "HEALTH" },
   { id: "cmd_coverage", title: "Open Platform Coverage Audit", subtitle: "Verified baseline invariants & SHA-256", category: "system", route: "/coverage", icon: "📊", badge: "AUDIT" },
   { id: "cmd_alerts", title: "Open Legislative Alerts Center", subtitle: "Severity-filtered triggers & alert rules", category: "system", route: "/alerts", icon: "🔔", badge: "ALERTS" },
   { id: "cmd_settings", title: "Open Organization & User Settings", subtitle: "RBAC, preferences, API keys", category: "system", route: "/settings", icon: "⚙", badge: "SETTINGS" },
 ];
 
-export function CommandPalette({ open, onClose }: CommandPaletteProps) {
+const ADMIN_SYSTEM_COMMANDS: CommandAction[] = [
+  { id: "cmd_live_intake", title: "Open Live Intake Feed", subtitle: "Admin live source discovery, quarantine & ingestion stream", category: "system", route: "/live-discovery", icon: "📡", badge: "ADMIN" },
+  { id: "cmd_monitoring", title: "Open Legislative Monitoring Center", subtitle: "Admin source health, run history & surveillance ops", category: "system", route: "/monitoring", icon: "🛡", badge: "ADMIN" },
+];
+
+export function CommandPalette({ open, onClose, isVerifiedAdmin }: CommandPaletteProps) {
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [activeFilter, setActiveFilter] = useState<"all" | "bills" | "companies" | "sectors" | "predictions" | "commands">("all");
+  const [selfVerifiedAdmin, setSelfVerifiedAdmin] = useState(false);
 
   const { results, search, clearSearch } = useSearch();
+
+  // Fail-closed self-verification when CommandPalette is mounted standalone without isVerifiedAdmin prop
+  useEffect(() => {
+    if (typeof isVerifiedAdmin === "boolean" || !open) return;
+    let cancelled = false;
+    const verify = () => {
+      authApi
+        .getMe()
+        .then((user) => {
+          if (!cancelled) {
+            setSelfVerifiedAdmin(isVerifiedAdminSession(user));
+          }
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setSelfVerifiedAdmin(false);
+          }
+        });
+    };
+    verify();
+    const unsubscribe = onAuthSessionChange(verify);
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, [isVerifiedAdmin, open]);
+
+  const effectiveIsAdmin =
+    typeof isVerifiedAdmin === "boolean" ? isVerifiedAdmin : selfVerifiedAdmin;
+
+  const availableCommands = React.useMemo(
+    () => (effectiveIsAdmin ? [...SYSTEM_COMMANDS, ...ADMIN_SYSTEM_COMMANDS] : SYSTEM_COMMANDS),
+    [effectiveIsAdmin]
+  );
 
   useEffect(() => {
     if (open) {
@@ -109,7 +155,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
 
     // If command mode or query starts with '>', prioritize system commands
     if (prefixMode === "commands" || (effectiveQuery && prefixMode === "all")) {
-      const filteredCommands = SYSTEM_COMMANDS.filter((cmd) => {
+      const filteredCommands = availableCommands.filter((cmd) => {
         if (!effectiveQuery) return true;
         return (
           cmd.title.toLowerCase().includes(effectiveQuery.toLowerCase()) ||
@@ -152,11 +198,11 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
 
     // If query is empty and not in commands mode, show top suggested commands & popular routes
     if (!effectiveQuery && prefixMode === "all") {
-      list.push(...SYSTEM_COMMANDS.slice(0, 8));
+      list.push(...availableCommands.slice(0, 8));
     }
 
     return list;
-  }, [effectiveQuery, prefixMode, results]);
+  }, [effectiveQuery, prefixMode, results, availableCommands]);
 
   // Keyboard navigation
   const handleKeyDown = (e: React.KeyboardEvent) => {

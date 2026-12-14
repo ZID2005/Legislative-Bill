@@ -65,7 +65,7 @@ vi.mock("@/lib/api/auth", () => ({
   },
 }));
 
-// Mock Monitoring API
+// Mock Monitoring API (Task 1.20B-D2: TopNavbar uses sanitized public getFreshness)
 vi.mock("@/lib/api/monitoring", () => ({
   monitoringApi: {
     getOverview: vi.fn().mockResolvedValue({
@@ -73,6 +73,17 @@ vi.mock("@/lib/api/monitoring", () => ({
       total_sources: 12,
       enabled_sources: 12,
       last_run_timestamp: "2026-10-31T12:00:00Z",
+    }),
+    getFreshness: vi.fn().mockResolvedValue({
+      overall_status: "LIVE",
+      as_of: "2026-10-31T12:00:00Z",
+      timestamp: "2026-10-31T12:00:00Z",
+      total_datasets: 9,
+      live_count: 8,
+      recent_count: 0,
+      stale_count: 0,
+      not_available_count: 1,
+      datasets: [],
     }),
   },
 }));

@@ -27,16 +27,424 @@ Design Notes
 
 from __future__ import annotations
 
+from abc import ABC, abstractmethod
+from dataclasses import dataclass
 import os
 from pathlib import Path
+import secrets
+from typing import Any, MutableMapping, Optional
 
-from dotenv import load_dotenv
+from dotenv import dotenv_values, load_dotenv
 
 # ---------------------------------------------------------------------------
-# Load .env **before** reading any os.getenv calls
+# Fail-closed environment, .env, and provenance resolution (Task 1.20B-A3.1)
 # ---------------------------------------------------------------------------
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
-load_dotenv(_PROJECT_ROOT / ".env", override=False)
+
+MANDATORY_SECURITY_SETTINGS: tuple[str, ...] = (
+    "ENV",
+    "AUTH_PROVIDER",
+    "JWT_SECRET_KEY",
+    "JWT_ALGORITHM",
+    "JWT_ISSUER",
+    "JWT_AUDIENCE",
+)
+
+PROVENANCE_DEPLOYMENT_ENV = "deployment_env"
+PROVENANCE_APPROVED_PROVIDER = "approved_config_provider"
+PROVENANCE_DOTENV = "dotenv_file"
+PROVENANCE_DEV_DEFAULT = "dev_default"
+PROVENANCE_DEV_EPHEMERAL = "dev_ephemeral_generated"
+PROVENANCE_RUNTIME_OVERRIDE = "runtime_override"
+PROVENANCE_MISSING = "missing"
+
+APPROVED_PRODUCTION_SOURCES: frozenset[str] = frozenset({
+    PROVENANCE_DEPLOYMENT_ENV,
+    PROVENANCE_APPROVED_PROVIDER,
+})
+DISALLOWED_PRODUCTION_SOURCES: frozenset[str] = frozenset({
+    PROVENANCE_DOTENV,
+    PROVENANCE_DEV_DEFAULT,
+    PROVENANCE_DEV_EPHEMERAL,
+    PROVENANCE_MISSING,
+})
+
+_KNOWN_TEMPLATE_SECRETS: frozenset[str] = frozenset({
+    "",
+    "legis_saas_default_secret_key_2026",
+    "change_this_jwt_secret_in_production_32chars",
+    "local_jwt_secret_key_for_testing_and_development_2026",
+})
+
+
+@dataclass(frozen=True)
+class ConfigSettingProvenance:
+    """Non-secret metadata describing where a mandatory setting was resolved from."""
+
+    name: str
+    source: str
+    configured: bool
+    approved_for_production: bool
+    provider_name: Optional[str] = None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "name": self.name,
+            "source": self.source,
+            "configured": self.configured,
+            "approved_for_production": self.approved_for_production,
+            "provider_name": self.provider_name,
+        }
+
+
+class ApprovedConfigProvider(ABC):
+    """Explicitly approved non-env production secret/configuration provider."""
+
+    @property
+    @abstractmethod
+    def provider_name(self) -> str:
+        """Human-readable identifier of the approved configuration provider."""
+        raise NotImplementedError
+
+    @abstractmethod
+    def get(self, key: str) -> Optional[str]:
+        """Return the configuration value for ``key`` or None if absent."""
+        raise NotImplementedError
+
+
+class MountedSecretsDirConfigProvider(ApprovedConfigProvider):
+    """
+    Reads secret/config values from an explicitly mounted secrets directory
+    (e.g. Kubernetes Secret volume or Docker secrets mount).
+    Refuses any .env filenames or directory traversal.
+    """
+
+    def __init__(self, secrets_dir: Path) -> None:
+        self._secrets_dir = secrets_dir.resolve()
+
+    @property
+    def provider_name(self) -> str:
+        return "mounted_secrets_dir"
+
+    def get(self, key: str) -> Optional[str]:
+        if (
+            not key
+            or "/" in key
+            or "\\" in key
+            or ".." in key
+            or key.lower().startswith(".env")
+        ):
+            return None
+        candidate = (self._secrets_dir / key).resolve()
+        if candidate.parent != self._secrets_dir:
+            return None
+        if candidate.name.lower().startswith(".env") or not candidate.is_file():
+            return None
+        try:
+            return candidate.read_text(encoding="utf-8").rstrip("\r\n")
+        except OSError:
+            return None
+
+
+def _build_approved_config_provider(
+    environ: MutableMapping[str, str],
+) -> tuple[Optional[ApprovedConfigProvider], Optional[str], Optional[str]]:
+    """
+    Construct an approved configuration provider strictly from direct deployment
+    environment settings (never from .env).
+    """
+    raw_provider = (environ.get("APPROVED_CONFIG_PROVIDER") or "").strip().lower()
+    if not raw_provider:
+        return None, None, None
+
+    if raw_provider == "mounted_secrets_dir":
+        raw_dir = (environ.get("APPROVED_SECRETS_DIR") or "").strip()
+        if not raw_dir:
+            return (
+                None,
+                "mounted_secrets_dir",
+                "APPROVED_SECRETS_DIR must be set when APPROVED_CONFIG_PROVIDER='mounted_secrets_dir'.",
+            )
+        secrets_path = Path(raw_dir)
+        if not secrets_path.is_dir():
+            return (
+                None,
+                "mounted_secrets_dir",
+                "APPROVED_SECRETS_DIR does not reference an existing directory.",
+            )
+        return MountedSecretsDirConfigProvider(secrets_path), "mounted_secrets_dir", None
+
+    return (
+        None,
+        raw_provider,
+        f"APPROVED_CONFIG_PROVIDER {raw_provider!r} is not an approved configuration provider; expected 'mounted_secrets_dir' or unset.",
+    )
+
+
+def _read_pre_dotenv_or_provider(
+    key: str,
+    pre_env_values: dict[str, Optional[str]],
+    approved_provider: Optional[ApprovedConfigProvider],
+) -> tuple[Optional[str], Optional[str], Optional[str]]:
+    """Return (raw_value, source, provider_name) without consulting .env."""
+    env_raw = pre_env_values.get(key)
+    if env_raw is not None:
+        return env_raw, PROVENANCE_DEPLOYMENT_ENV, "os.environ"
+    if approved_provider is not None:
+        prov_raw = approved_provider.get(key)
+        if prov_raw is not None:
+            return prov_raw, PROVENANCE_APPROVED_PROVIDER, approved_provider.provider_name
+    return None, None, None
+
+
+def _resolve_runtime_security_config(
+    environ: MutableMapping[str, str],
+    dotenv_path: Path,
+    *,
+    approved_provider: Optional[ApprovedConfigProvider] = None,
+    approved_provider_name: Optional[str] = None,
+    approved_provider_error: Optional[str] = None,
+    apply_dotenv: bool = True,
+) -> dict[str, Any]:
+    """
+    Resolve mandatory security configuration fail-closed with source provenance.
+
+    Rules (Task 1.20B-A3.1):
+    - Absent ENV never defaults to 'development' and never loads from .env.
+    - .env is ONLY loaded when ENV == 'development' (explicitly via deployment
+      env or approved provider) and AUTH_PROVIDER is unset or 'development'.
+    - Outside explicit development mode, mandatory security settings are read
+      exclusively from deployment environment variables or an approved provider.
+    """
+    if approved_provider is None and approved_provider_name is None and approved_provider_error is None:
+        approved_provider, approved_provider_name, approved_provider_error = _build_approved_config_provider(environ)
+
+    pre_env_values: dict[str, Optional[str]] = {
+        key: environ.get(key) for key in MANDATORY_SECURITY_SETTINGS
+    }
+
+    # 1. Resolve ENV strictly from deployment env or approved provider (never .env, never default)
+    raw_env, raw_env_src, raw_env_prov = _read_pre_dotenv_or_provider(
+        "ENV", pre_env_values, approved_provider
+    )
+    env_clean = raw_env.strip().lower() if isinstance(raw_env, str) and raw_env.strip() else ""
+    env_prov = ConfigSettingProvenance(
+        name="ENV",
+        source=raw_env_src if env_clean and raw_env_src else PROVENANCE_MISSING,
+        configured=bool(env_clean),
+        approved_for_production=bool(env_clean and raw_env_src in APPROVED_PRODUCTION_SOURCES),
+        provider_name=raw_env_prov if env_clean else None,
+    )
+
+    # 2. Inspect pre-dotenv AUTH_PROVIDER before deciding whether .env can load
+    raw_auth_pre, _, _ = _read_pre_dotenv_or_provider(
+        "AUTH_PROVIDER", pre_env_values, approved_provider
+    )
+    auth_pre_clean = raw_auth_pre.strip().lower() if isinstance(raw_auth_pre, str) else ""
+
+    is_explicit_dev_bootstrap = env_clean == "development" and auth_pre_clean in ("", "development")
+
+    dotenv_loaded = False
+    dotenv_keys: set[str] = set()
+    if is_explicit_dev_bootstrap and apply_dotenv and dotenv_path.is_file():
+        before_keys = set(environ.keys())
+        if environ is os.environ:
+            load_dotenv(dotenv_path, override=False)
+        else:
+            for k, v in dotenv_values(dotenv_path).items():
+                if k not in environ and v is not None:
+                    environ[k] = v
+        dotenv_loaded = True
+        dotenv_keys = set(environ.keys()) - before_keys
+
+    provenance: dict[str, ConfigSettingProvenance] = {"ENV": env_prov}
+    resolved: dict[str, str] = {"ENV": env_clean}
+
+    if is_explicit_dev_bootstrap:
+        # AUTH_PROVIDER
+        raw_ap, ap_src, ap_prov = _read_pre_dotenv_or_provider(
+            "AUTH_PROVIDER", pre_env_values, approved_provider
+        )
+        if raw_ap is not None and raw_ap.strip():
+            ap_val = raw_ap.strip().lower()
+            provenance["AUTH_PROVIDER"] = ConfigSettingProvenance(
+                name="AUTH_PROVIDER",
+                source=ap_src or PROVENANCE_DEPLOYMENT_ENV,
+                configured=True,
+                approved_for_production=(ap_src in APPROVED_PRODUCTION_SOURCES),
+                provider_name=ap_prov,
+            )
+        elif "AUTH_PROVIDER" in dotenv_keys and environ.get("AUTH_PROVIDER", "").strip():
+            ap_val = environ["AUTH_PROVIDER"].strip().lower()
+            provenance["AUTH_PROVIDER"] = ConfigSettingProvenance(
+                name="AUTH_PROVIDER",
+                source=PROVENANCE_DOTENV,
+                configured=True,
+                approved_for_production=False,
+                provider_name=".env",
+            )
+        else:
+            ap_val = "development"
+            provenance["AUTH_PROVIDER"] = ConfigSettingProvenance(
+                name="AUTH_PROVIDER",
+                source=PROVENANCE_DEV_DEFAULT,
+                configured=True,
+                approved_for_production=False,
+                provider_name="dev_default",
+            )
+        resolved["AUTH_PROVIDER"] = ap_val
+
+        # JWT_SECRET_KEY
+        raw_sec, sec_src, sec_prov = _read_pre_dotenv_or_provider(
+            "JWT_SECRET_KEY", pre_env_values, approved_provider
+        )
+        if raw_sec is None and "JWT_SECRET_KEY" in dotenv_keys:
+            raw_sec = environ.get("JWT_SECRET_KEY", "")
+            sec_src = PROVENANCE_DOTENV
+            sec_prov = ".env"
+        raw_sec_str = raw_sec if isinstance(raw_sec, str) else ""
+
+        if ap_val == "development" and raw_sec_str.strip() in _KNOWN_TEMPLATE_SECRETS:
+            sec_val = f"dev_runtime_only_{secrets.token_urlsafe(32)}"
+            provenance["JWT_SECRET_KEY"] = ConfigSettingProvenance(
+                name="JWT_SECRET_KEY",
+                source=PROVENANCE_DEV_EPHEMERAL,
+                configured=True,
+                approved_for_production=False,
+                provider_name="dev_runtime_ephemeral",
+            )
+        elif raw_sec_str.strip():
+            sec_val = raw_sec_str
+            provenance["JWT_SECRET_KEY"] = ConfigSettingProvenance(
+                name="JWT_SECRET_KEY",
+                source=sec_src or PROVENANCE_DEPLOYMENT_ENV,
+                configured=True,
+                approved_for_production=(sec_src in APPROVED_PRODUCTION_SOURCES),
+                provider_name=sec_prov,
+            )
+        else:
+            sec_val = raw_sec_str
+            provenance["JWT_SECRET_KEY"] = ConfigSettingProvenance(
+                name="JWT_SECRET_KEY",
+                source=PROVENANCE_MISSING,
+                configured=False,
+                approved_for_production=False,
+                provider_name=None,
+            )
+        resolved["JWT_SECRET_KEY"] = sec_val
+
+        # JWT_ALGORITHM
+        raw_alg, alg_src, alg_prov = _read_pre_dotenv_or_provider(
+            "JWT_ALGORITHM", pre_env_values, approved_provider
+        )
+        if raw_alg is not None and raw_alg.strip():
+            alg_val = raw_alg.strip().upper()
+            provenance["JWT_ALGORITHM"] = ConfigSettingProvenance(
+                name="JWT_ALGORITHM",
+                source=alg_src or PROVENANCE_DEPLOYMENT_ENV,
+                configured=True,
+                approved_for_production=(alg_src in APPROVED_PRODUCTION_SOURCES),
+                provider_name=alg_prov,
+            )
+        elif "JWT_ALGORITHM" in dotenv_keys and environ.get("JWT_ALGORITHM", "").strip():
+            alg_val = environ["JWT_ALGORITHM"].strip().upper()
+            provenance["JWT_ALGORITHM"] = ConfigSettingProvenance(
+                name="JWT_ALGORITHM",
+                source=PROVENANCE_DOTENV,
+                configured=True,
+                approved_for_production=False,
+                provider_name=".env",
+            )
+        else:
+            alg_val = "HS256"
+            provenance["JWT_ALGORITHM"] = ConfigSettingProvenance(
+                name="JWT_ALGORITHM",
+                source=PROVENANCE_DEV_DEFAULT,
+                configured=True,
+                approved_for_production=False,
+                provider_name="dev_default",
+            )
+        resolved["JWT_ALGORITHM"] = alg_val
+
+        # JWT_ISSUER and JWT_AUDIENCE
+        for key in ("JWT_ISSUER", "JWT_AUDIENCE"):
+            raw_v, v_src, v_prov = _read_pre_dotenv_or_provider(
+                key, pre_env_values, approved_provider
+            )
+            if raw_v is not None and raw_v.strip():
+                resolved[key] = raw_v.strip()
+                provenance[key] = ConfigSettingProvenance(
+                    name=key,
+                    source=v_src or PROVENANCE_DEPLOYMENT_ENV,
+                    configured=True,
+                    approved_for_production=(v_src in APPROVED_PRODUCTION_SOURCES),
+                    provider_name=v_prov,
+                )
+            elif key in dotenv_keys and environ.get(key, "").strip():
+                resolved[key] = environ[key].strip()
+                provenance[key] = ConfigSettingProvenance(
+                    name=key,
+                    source=PROVENANCE_DOTENV,
+                    configured=True,
+                    approved_for_production=False,
+                    provider_name=".env",
+                )
+            else:
+                resolved[key] = ""
+                provenance[key] = ConfigSettingProvenance(
+                    name=key,
+                    source=PROVENANCE_MISSING,
+                    configured=False,
+                    approved_for_production=False,
+                    provider_name=None,
+                )
+    else:
+        # Strict non-development / missing / invalid ENV resolution:
+        # Never consult .env, never fall back to dev defaults or ephemeral secrets.
+        for key in ("AUTH_PROVIDER", "JWT_SECRET_KEY", "JWT_ALGORITHM", "JWT_ISSUER", "JWT_AUDIENCE"):
+            raw_v, v_src, v_prov = _read_pre_dotenv_or_provider(
+                key, pre_env_values, approved_provider
+            )
+            if isinstance(raw_v, str) and raw_v.strip():
+                if key == "AUTH_PROVIDER":
+                    val = raw_v.strip().lower()
+                elif key == "JWT_ALGORITHM":
+                    val = raw_v.strip().upper()
+                elif key == "JWT_SECRET_KEY":
+                    val = raw_v
+                else:
+                    val = raw_v.strip()
+                resolved[key] = val
+                provenance[key] = ConfigSettingProvenance(
+                    name=key,
+                    source=v_src or PROVENANCE_DEPLOYMENT_ENV,
+                    configured=True,
+                    approved_for_production=(v_src in APPROVED_PRODUCTION_SOURCES),
+                    provider_name=v_prov,
+                )
+            else:
+                resolved[key] = raw_v if (key == "JWT_SECRET_KEY" and isinstance(raw_v, str)) else ""
+                provenance[key] = ConfigSettingProvenance(
+                    name=key,
+                    source=PROVENANCE_MISSING,
+                    configured=False,
+                    approved_for_production=False,
+                    provider_name=None,
+                )
+
+    return {
+        **resolved,
+        "provenance": provenance,
+        "dotenv_loaded": dotenv_loaded,
+        "approved_config_provider": approved_provider_name,
+        "approved_config_provider_error": approved_provider_error,
+    }
+
+
+_SECURITY_CONFIG = _resolve_runtime_security_config(
+    os.environ,
+    _PROJECT_ROOT / ".env",
+)
 
 
 # ---------------------------------------------------------------------------
@@ -183,10 +591,12 @@ class Settings:
     )
 
     # ------------------------------------------------------------------
-    # Runtime environment
+    # Runtime environment (fail-closed: never default missing ENV to dev)
     # ------------------------------------------------------------------
-    ENV: str = _env("ENV", "development").lower()
-    DEBUG: bool = ENV == "development"
+    ENV: str = _SECURITY_CONFIG["ENV"]
+    DEBUG: bool = (
+        ENV == "development" and _SECURITY_CONFIG["AUTH_PROVIDER"] == "development"
+    )
 
     # ------------------------------------------------------------------
     # External data sources (URLs)
@@ -506,6 +916,54 @@ class Settings:
     GROQ_TIMEOUT: float = float(os.getenv("GROQ_TIMEOUT", "30.0"))
     GROQ_MAX_TOKENS: int = _env_int("GROQ_MAX_TOKENS", 1024)
     GROQ_TEMPERATURE: float = float(os.getenv("GROQ_TEMPERATURE", "0.2"))
+
+    # -----------------------------------------------------------------------
+    # Task 1.20B-A3 / A3.1 — Fail-Closed Authentication, JWT & Provenance
+    # -----------------------------------------------------------------------
+    AUTH_PROVIDER: str = _SECURITY_CONFIG["AUTH_PROVIDER"]
+    JWT_SECRET_KEY: str = _SECURITY_CONFIG["JWT_SECRET_KEY"]
+    JWT_ALGORITHM: str = _SECURITY_CONFIG["JWT_ALGORITHM"]
+    JWT_ISSUER: str = _SECURITY_CONFIG["JWT_ISSUER"]
+    JWT_AUDIENCE: str = _SECURITY_CONFIG["JWT_AUDIENCE"]
+    DOTENV_LOADED: bool = bool(_SECURITY_CONFIG["dotenv_loaded"])
+    APPROVED_CONFIG_PROVIDER: Optional[str] = _SECURITY_CONFIG["approved_config_provider"]
+    APPROVED_CONFIG_PROVIDER_ERROR: Optional[str] = _SECURITY_CONFIG["approved_config_provider_error"]
+    _INITIAL_SECURITY_PROVENANCE: dict[str, ConfigSettingProvenance] = _SECURITY_CONFIG["provenance"]
+
+    def get_security_config_provenance(self) -> dict[str, dict[str, Any]]:
+        """
+        Return non-secret provenance metadata for each mandatory security setting.
+        Never includes actual secret values or prefixes.
+        """
+        out: dict[str, dict[str, Any]] = {}
+        for key in MANDATORY_SECURITY_SETTINGS:
+            val = getattr(self, key, "")
+            if not isinstance(val, str) or not val.strip():
+                out[key] = ConfigSettingProvenance(
+                    name=key,
+                    source=PROVENANCE_MISSING,
+                    configured=False,
+                    approved_for_production=False,
+                    provider_name=None,
+                ).to_dict()
+            elif key in self.__dict__:
+                out[key] = ConfigSettingProvenance(
+                    name=key,
+                    source=PROVENANCE_RUNTIME_OVERRIDE,
+                    configured=True,
+                    approved_for_production=False,
+                    provider_name="runtime_override",
+                ).to_dict()
+            else:
+                out[key] = self._INITIAL_SECURITY_PROVENANCE[key].to_dict()
+        return out
+
+    def format_security_config_provenance(self) -> str:
+        """Format non-secret provenance summary suitable for startup diagnostics."""
+        prov = self.get_security_config_provenance()
+        return ", ".join(
+            f"{key}={prov[key]['source']}" for key in MANDATORY_SECURITY_SETTINGS
+        )
 
     def ensure_directories(self) -> None:
         """Create all required project directories if they do not already exist."""

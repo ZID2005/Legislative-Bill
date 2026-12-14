@@ -330,13 +330,45 @@ class ParliamentParser:
             return ""
 
         # ------------------------------------------------------------------
-        # Title — prefer <h1>, fall back to <h2>
+        # Title — prefer <h1> or PRS Drupal field-name-title-field
         # ------------------------------------------------------------------
         h1 = soup.find("h1")
         if h1:
             title_text = re.sub(r"\s+", " ", h1.get_text()).strip()
             if title_text and len(title_text) > 5:
                 enriched["title"] = title_text
+        else:
+            title_field = soup.find(class_=re.compile(r"field-name-title-field", re.IGNORECASE))
+            if title_field:
+                title_text = re.sub(r"\s+", " ", title_field.get_text()).strip()
+                if title_text and len(title_text) > 5:
+                    enriched["title"] = title_text
+
+        # ------------------------------------------------------------------
+        # PRS Drupal status timeline collection (Introduced / Passed / Assent)
+        # ------------------------------------------------------------------
+        status_items = soup.find_all(
+            class_=re.compile(r"field-collection-item-field-own-status-details", re.IGNORECASE)
+        )
+        for st_item in status_items:
+            st_el = st_item.find(class_=re.compile(r"field-name-field-own-status\b", re.IGNORECASE))
+            house_el = st_item.find(class_=re.compile(r"field-name-field-own-status-title", re.IGNORECASE))
+            date_el = st_item.find(class_=re.compile(r"field-name-field-own-status-date", re.IGNORECASE))
+            st_lbl = re.sub(r"\s+", " ", st_el.get_text(" ", strip=True)).strip().lower() if st_el else ""
+            h_lbl = re.sub(r"\s+", " ", house_el.get_text(" ", strip=True)).strip() if house_el else ""
+            d_lbl = re.sub(r"\s+", " ", date_el.get_text(" ", strip=True)).strip() if date_el else ""
+            iso_d = self._parse_prs_date(d_lbl)
+            if "introduced" in st_lbl:
+                if iso_d and not enriched.get("introduction_date"):
+                    enriched["introduction_date"] = iso_d
+                if h_lbl and not enriched.get("house"):
+                    enriched["house"] = h_lbl
+            elif "passed" in st_lbl:
+                if iso_d:
+                    enriched["passage_date"] = iso_d
+            elif "assent" in st_lbl or "enacted" in st_lbl:
+                if iso_d:
+                    enriched["assent_date"] = iso_d
 
         # ------------------------------------------------------------------
         # Ministry
@@ -595,3 +627,17 @@ class ParliamentParser:
             len(enriched.get("related_bills", [])),
         )
         return enriched
+
+    @staticmethod
+    def _parse_prs_date(raw_date: str) -> str | None:
+        """Parse PRS display dates like 'Nov 30, 2026' or 'August 10, 2026' into YYYY-MM-DD."""
+        if not raw_date:
+            return None
+        from datetime import datetime as _dt
+        cleaned = re.sub(r"\s+", " ", raw_date).strip()
+        for fmt in ("%b %d, %Y", "%B %d, %Y", "%d %b %Y", "%d %B %Y", "%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y"):
+            try:
+                return _dt.strptime(cleaned, fmt).strftime("%Y-%m-%d")
+            except ValueError:
+                continue
+        return None

@@ -40,6 +40,23 @@ vi.mock("next/link", () => ({
   ),
 }));
 
+// Mock auth API (verified ADMIN for monitoring dashboard contract tests)
+vi.mock("@/lib/api/auth", () => ({
+  authApi: {
+    getMe: vi.fn().mockResolvedValue({
+      user_id: "admin_monitor_test",
+      tenant_id: "tenant_test",
+      role: "ADMIN",
+      roles: ["ADMIN"],
+      is_admin: true,
+      is_owner: false,
+      is_authenticated: true,
+      auth_mode: "verified_jwt",
+      token_issuer: "legis_saas_auth_engine",
+    }),
+  },
+}));
+
 // Mock monitoring API
 vi.mock("@/lib/api/monitoring", () => ({
   monitoringApi: {
@@ -227,8 +244,13 @@ function setupOverviewMocks() {
   });
 }
 
-function clickTab(label: string) {
-  const tab = screen.getByRole("tab", { name: new RegExp(label, "i") });
+async function renderAuthorizedMonitoring() {
+  render(<MonitoringCenterContent />);
+  await screen.findByRole("heading", { name: /Legislative Monitoring & Discovery Center/i });
+}
+
+async function clickTab(label: string) {
+  const tab = await screen.findByRole("tab", { name: new RegExp(label, "i") });
   fireEvent.click(tab);
 }
 
@@ -243,36 +265,36 @@ describe("MonitoringCenterContent — Overview Tab", () => {
   });
 
   it("renders the monitoring center heading", async () => {
-    render(<MonitoringCenterContent />);
+    await renderAuthorizedMonitoring();
     expect(screen.getByRole("heading", { name: /Legislative Monitoring & Discovery Center/i })).toBeDefined();
   });
 
   it("displays the jurisdiction banner compact notice", async () => {
-    render(<MonitoringCenterContent />);
+    await renderAuthorizedMonitoring();
     expect(screen.getByText(/Monitoring Notice/i)).toBeDefined();
   });
 
   it("always shows State prediction firewall statement", async () => {
-    render(<MonitoringCenterContent />);
+    await renderAuthorizedMonitoring();
     expect(screen.getAllByText(/State stock predictions remain strictly 0/i).length).toBeGreaterThan(0);
   });
 
   it("renders all 7 tab buttons", async () => {
-    render(<MonitoringCenterContent />);
+    await renderAuthorizedMonitoring();
     const tabs = ["Overview", "Sources", "Check History", "Detected Changes", "Discovery Feed", "Scheduler", "AI Analyst"];
     for (const tab of tabs) {
       expect(screen.getByRole("tab", { name: new RegExp(tab, "i") })).toBeDefined();
     }
   });
 
-  it("overview tab is selected by default", () => {
-    render(<MonitoringCenterContent />);
+  it("overview tab is selected by default", async () => {
+    await renderAuthorizedMonitoring();
     const overviewTab = screen.getByRole("tab", { name: /Overview/i });
     expect(overviewTab.getAttribute("aria-selected")).toBe("true");
   });
 
   it("loads and renders overview telemetry", async () => {
-    render(<MonitoringCenterContent />);
+    await renderAuthorizedMonitoring();
     await waitFor(() => {
       // Should show total sources count
       expect(screen.getByText("5")).toBeDefined();
@@ -281,10 +303,10 @@ describe("MonitoringCenterContent — Overview Tab", () => {
     });
   });
 
-  it("shows loading state before data arrives", () => {
+  it("shows loading state before data arrives", async () => {
     // Don't resolve promises immediately
     vi.mocked(monitoringApi.getOverview).mockImplementation(() => new Promise(() => {}));
-    render(<MonitoringCenterContent />);
+    await renderAuthorizedMonitoring();
     // Should show aria-busy
     const busyEl = document.querySelector("[aria-busy='true']");
     expect(busyEl).toBeDefined();
@@ -292,14 +314,14 @@ describe("MonitoringCenterContent — Overview Tab", () => {
 
   it("shows error state when overview fails", async () => {
     vi.mocked(monitoringApi.getOverview).mockRejectedValue(new Error("Network timeout"));
-    render(<MonitoringCenterContent />);
+    await renderAuthorizedMonitoring();
     await waitFor(() => {
       expect(screen.getByText(/Failed to load monitoring overview/i)).toBeDefined();
     });
   });
 
   it("does NOT show any prediction/investment UI in monitoring page", async () => {
-    render(<MonitoringCenterContent />);
+    await renderAuthorizedMonitoring();
     await waitFor(() => {
       // Should not have "Buy" or "Sell" or "Hold" recommendations
       expect(screen.queryByText(/\bBuy\b/)).toBeNull();
@@ -309,7 +331,7 @@ describe("MonitoringCenterContent — Overview Tab", () => {
   });
 
   it("does NOT show political recommendation UI", async () => {
-    render(<MonitoringCenterContent />);
+    await renderAuthorizedMonitoring();
     await waitFor(() => {
       expect(screen.queryByText(/political recommendation/i)).toBeNull();
       expect(screen.queryByText(/party ranking/i)).toBeNull();
@@ -324,16 +346,16 @@ describe("MonitoringCenterContent — Sources Tab", () => {
   });
 
   it("switches to Sources tab and shows source table", async () => {
-    render(<MonitoringCenterContent />);
-    clickTab("Sources");
+    await renderAuthorizedMonitoring();
+    await clickTab("Sources");
     await waitFor(() => {
       expect(screen.getByRole("table", { name: /Monitoring source registry/i })).toBeDefined();
     });
   });
 
   it("shows Central source with IMPLEMENTED status badge", async () => {
-    render(<MonitoringCenterContent />);
-    clickTab("Sources");
+    await renderAuthorizedMonitoring();
+    await clickTab("Sources");
     await waitFor(() => {
       expect(screen.getByText("Parliament of India (Central)")).toBeDefined();
       expect(screen.getByRole("status", { name: /Source status: Implemented/i })).toBeDefined();
@@ -341,16 +363,16 @@ describe("MonitoringCenterContent — Sources Tab", () => {
   });
 
   it("shows jurisdiction filter", async () => {
-    render(<MonitoringCenterContent />);
-    clickTab("Sources");
+    await renderAuthorizedMonitoring();
+    await clickTab("Sources");
     await waitFor(() => {
       expect(screen.getAllByLabelText(/Jurisdiction/i).length).toBeGreaterThan(0);
     });
   });
 
   it("renders Details button for each source row", async () => {
-    render(<MonitoringCenterContent />);
-    clickTab("Sources");
+    await renderAuthorizedMonitoring();
+    await clickTab("Sources");
     await waitFor(() => {
       expect(screen.getByRole("button", { name: /View details for Parliament of India/i })).toBeDefined();
     });
@@ -364,8 +386,8 @@ describe("MonitoringCenterContent — Sources Tab", () => {
       limit: 25,
       pages: 1,
     });
-    render(<MonitoringCenterContent />);
-    clickTab("Sources");
+    await renderAuthorizedMonitoring();
+    await clickTab("Sources");
     await waitFor(() => {
       expect(screen.getByText(/No sources match the current filters/i)).toBeDefined();
     });
@@ -379,24 +401,24 @@ describe("MonitoringCenterContent — Check History Tab", () => {
   });
 
   it("switches to Check History and shows run table", async () => {
-    render(<MonitoringCenterContent />);
-    clickTab("Check History");
+    await renderAuthorizedMonitoring();
+    await clickTab("Check History");
     await waitFor(() => {
       expect(screen.getByRole("table", { name: /Monitoring run history/i })).toBeDefined();
     });
   });
 
   it("shows run-001 with SUCCESS status", async () => {
-    render(<MonitoringCenterContent />);
-    clickTab("Check History");
+    await renderAuthorizedMonitoring();
+    await clickTab("Check History");
     await waitFor(() => {
       expect(screen.getAllByText("SUCCESS").length).toBeGreaterThan(0);
     });
   });
 
   it("shows new bills count in run", async () => {
-    render(<MonitoringCenterContent />);
-    clickTab("Check History");
+    await renderAuthorizedMonitoring();
+    await clickTab("Check History");
     await waitFor(() => {
       // new_bills = 2
       expect(screen.getAllByText("2").length).toBeGreaterThan(0);
@@ -411,8 +433,8 @@ describe("MonitoringCenterContent — Check History Tab", () => {
       limit: 20,
       pages: 1,
     });
-    render(<MonitoringCenterContent />);
-    clickTab("Check History");
+    await renderAuthorizedMonitoring();
+    await clickTab("Check History");
     await waitFor(() => {
       expect(screen.getByText(/No monitoring runs have been recorded/i)).toBeDefined();
     });
@@ -426,48 +448,48 @@ describe("MonitoringCenterContent — Detected Changes Tab", () => {
   });
 
   it("switches to Detected Changes and shows change feed", async () => {
-    render(<MonitoringCenterContent />);
-    clickTab("Detected Changes");
+    await renderAuthorizedMonitoring();
+    await clickTab("Detected Changes");
     await waitFor(() => {
       expect(screen.getByRole("search", { name: /Change event filters/i })).toBeDefined();
     });
   });
 
   it("shows [OBSERVED] epistemic label for NEW_BILL event", async () => {
-    render(<MonitoringCenterContent />);
-    clickTab("Detected Changes");
+    await renderAuthorizedMonitoring();
+    await clickTab("Detected Changes");
     await waitFor(() => {
       expect(screen.getByText(/\[OBSERVED\]/i)).toBeDefined();
     });
   });
 
   it("shows [DERIVED] epistemic label for changed event", async () => {
-    render(<MonitoringCenterContent />);
-    clickTab("Detected Changes");
+    await renderAuthorizedMonitoring();
+    await clickTab("Detected Changes");
     await waitFor(() => {
       expect(screen.getByText(/\[DERIVED\]/i)).toBeDefined();
     });
   });
 
   it("shows Central jurisdiction label", async () => {
-    render(<MonitoringCenterContent />);
-    clickTab("Detected Changes");
+    await renderAuthorizedMonitoring();
+    await clickTab("Detected Changes");
     await waitFor(() => {
       expect(screen.getAllByText(/Central/i).length).toBeGreaterThan(0);
     });
   });
 
   it("shows State jurisdiction label with state name", async () => {
-    render(<MonitoringCenterContent />);
-    clickTab("Detected Changes");
+    await renderAuthorizedMonitoring();
+    await clickTab("Detected Changes");
     await waitFor(() => {
       expect(screen.getByText(/State.*Maharashtra/i)).toBeDefined();
     });
   });
 
   it("shows bill titles in the feed", async () => {
-    render(<MonitoringCenterContent />);
-    clickTab("Detected Changes");
+    await renderAuthorizedMonitoring();
+    await clickTab("Detected Changes");
     await waitFor(() => {
       expect(screen.getByText("Finance Bill 2026")).toBeDefined();
       expect(screen.getByText("Maharashtra Water Regulation Bill 2026")).toBeDefined();
@@ -475,8 +497,8 @@ describe("MonitoringCenterContent — Detected Changes Tab", () => {
   });
 
   it("shows State prediction firewall on State changes", async () => {
-    render(<MonitoringCenterContent />);
-    clickTab("Detected Changes");
+    await renderAuthorizedMonitoring();
+    await clickTab("Detected Changes");
     await waitFor(() => {
       // The firewall notice in compact jurisdiction banner
       expect(screen.getAllByText(/State stock predictions remain strictly 0/i).length).toBeGreaterThan(0);
@@ -491,8 +513,8 @@ describe("MonitoringCenterContent — Detected Changes Tab", () => {
       limit: 25,
       pages: 1,
     });
-    render(<MonitoringCenterContent />);
-    clickTab("Detected Changes");
+    await renderAuthorizedMonitoring();
+    await clickTab("Detected Changes");
     await waitFor(() => {
       expect(screen.getByText(/No change events match/i)).toBeDefined();
     });
@@ -506,8 +528,8 @@ describe("MonitoringCenterContent — Detected Changes Tab", () => {
       limit: 25,
       pages: 1,
     });
-    render(<MonitoringCenterContent />);
-    clickTab("Detected Changes");
+    await renderAuthorizedMonitoring();
+    await clickTab("Detected Changes");
     await waitFor(() => {
       // No bill titles should appear when API returns empty
       expect(screen.queryByText("Finance Bill 2026")).toBeNull();
@@ -516,8 +538,8 @@ describe("MonitoringCenterContent — Detected Changes Tab", () => {
   });
 
   it("shows provenance source_id on each change item", async () => {
-    render(<MonitoringCenterContent />);
-    clickTab("Detected Changes");
+    await renderAuthorizedMonitoring();
+    await clickTab("Detected Changes");
     await waitFor(() => {
       expect(screen.getByText(/parliament_in_central/i)).toBeDefined();
     });
@@ -531,8 +553,8 @@ describe("MonitoringCenterContent — Discovery Feed Tab", () => {
   });
 
   it("shows discovery feed with jurisdiction banner", async () => {
-    render(<MonitoringCenterContent />);
-    clickTab("Discovery Feed");
+    await renderAuthorizedMonitoring();
+    await clickTab("Discovery Feed");
     await waitFor(() => {
       // Full jurisdiction banner appears in discovery tab
       expect(screen.getByRole("region", { name: /Jurisdiction coverage and prediction scope/i })).toBeDefined();
@@ -540,16 +562,16 @@ describe("MonitoringCenterContent — Discovery Feed Tab", () => {
   });
 
   it("shows State no-prediction notice on state discovery items", async () => {
-    render(<MonitoringCenterContent />);
-    clickTab("Discovery Feed");
+    await renderAuthorizedMonitoring();
+    await clickTab("Discovery Feed");
     await waitFor(() => {
       expect(screen.getByText(/Economic intelligence only.*No stock prediction/i)).toBeDefined();
     });
   });
 
   it("links each bill to /bills/[id]", async () => {
-    render(<MonitoringCenterContent />);
-    clickTab("Discovery Feed");
+    await renderAuthorizedMonitoring();
+    await clickTab("Discovery Feed");
     await waitFor(() => {
       const links = screen.getAllByRole("link", { name: /Bill Dossier/i });
       expect(links.length).toBeGreaterThan(0);
@@ -565,12 +587,12 @@ describe("MonitoringCenterContent — Scheduler Tab", () => {
   });
 
   it("shows scheduler panel after switching tab", async () => {
-    render(<MonitoringCenterContent />);
+    await renderAuthorizedMonitoring();
     // Load overview first to populate scheduler
     await waitFor(() => {
       expect(screen.getByText("5")).toBeDefined();
     });
-    clickTab("Scheduler");
+    await clickTab("Scheduler");
     expect(screen.getByRole("region", { name: /Scheduler observability/i })).toBeDefined();
   });
 });
@@ -581,34 +603,34 @@ describe("MonitoringCenterContent — AI Analyst Tab", () => {
     setupOverviewMocks();
   });
 
-  it("shows AI analyst chat interface", () => {
-    render(<MonitoringCenterContent />);
-    clickTab("AI Analyst");
+  it("shows AI analyst chat interface", async () => {
+    await renderAuthorizedMonitoring();
+    await clickTab("AI Analyst");
     expect(screen.getByRole("log", { name: /AI monitoring conversation/i })).toBeDefined();
   });
 
-  it("shows prompt chips for suggested questions", () => {
-    render(<MonitoringCenterContent />);
-    clickTab("AI Analyst");
+  it("shows prompt chips for suggested questions", async () => {
+    await renderAuthorizedMonitoring();
+    await clickTab("AI Analyst");
     expect(screen.getByRole("group", { name: /Suggested monitoring questions/i })).toBeDefined();
     expect(screen.getByText(/What changed recently/i)).toBeDefined();
   });
 
-  it("shows the AI disclaimer about no predictions", () => {
-    render(<MonitoringCenterContent />);
-    clickTab("AI Analyst");
+  it("shows the AI disclaimer about no predictions", async () => {
+    await renderAuthorizedMonitoring();
+    await clickTab("AI Analyst");
     expect(screen.getByText(/State legislative monitoring does not generate stock predictions/i)).toBeDefined();
   });
 
-  it("shows question input field", () => {
-    render(<MonitoringCenterContent />);
-    clickTab("AI Analyst");
+  it("shows question input field", async () => {
+    await renderAuthorizedMonitoring();
+    await clickTab("AI Analyst");
     expect(screen.getAllByLabelText(/Monitoring question/i).length).toBeGreaterThan(0);
   });
 
-  it("shows Send Ask button", () => {
-    render(<MonitoringCenterContent />);
-    clickTab("AI Analyst");
+  it("shows Send Ask button", async () => {
+    await renderAuthorizedMonitoring();
+    await clickTab("AI Analyst");
     expect(screen.getByRole("button", { name: /Send question/i })).toBeDefined();
   });
 });

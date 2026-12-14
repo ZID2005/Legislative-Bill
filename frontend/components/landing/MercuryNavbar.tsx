@@ -23,6 +23,11 @@ import { BrandEmblem } from "@/components/brand/BrandEmblem";
 import { CommandPalette } from "@/components/ui/CommandPalette";
 import { GeneratePlatformButton } from "@/components/landing/GeneratePlatformButton";
 import { UserSession, authApi } from "@/lib/api/auth";
+import {
+  clearSession,
+  isVerifiedAuthenticatedSession,
+  onAuthSessionChange,
+} from "@/lib/auth/session";
 
 interface NavChild {
   label: string;
@@ -156,9 +161,9 @@ const NAV_GROUPS: NavGroup[] = [
         description: "Audited dataset baseline, statutory counts & SHA-256",
       },
       {
-        label: "Monitoring Center",
-        href: "/monitoring",
-        description: "Crawler health, ingestion telemetry & pipeline pulse",
+        label: "Latest Developments",
+        href: "/latest-bills",
+        description: "Recently introduced Central Parliament & State Assembly legislation",
       },
       {
         label: "Regulatory Reports",
@@ -358,19 +363,36 @@ export function MercuryNavbar() {
     }
   };
 
-  // Session loader
+  // Backend-verified session loader (never trusts localStorage auth_user)
   useEffect(() => {
-    if (typeof window !== "undefined") {
-      const stored = localStorage.getItem("auth_user");
-      if (stored) {
-        try {
-          setSession(JSON.parse(stored));
-        } catch {
-          // ignore parsing error
-        }
+    if (typeof window === "undefined") return;
+    let cancelled = false;
+    const syncSession = () => {
+      try {
+        window.localStorage.removeItem("auth_user");
+        window.localStorage.removeItem("auth_token");
+      } catch {
+        // ignore storage errors
       }
-      authApi.getMe().then(setSession).catch(() => {});
-    }
+      authApi
+        .getMe()
+        .then((user) => {
+          if (!cancelled) {
+            setSession(isVerifiedAuthenticatedSession(user) ? user : null);
+          }
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setSession(null);
+          }
+        });
+    };
+    syncSession();
+    const unsubscribe = onAuthSessionChange(syncSession);
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
   }, []);
 
   // Close menus on outside click
@@ -498,22 +520,14 @@ export function MercuryNavbar() {
       formData.append("username", role === "admin" ? "admin@example.com" : "analyst@example.com");
       formData.append("password", role === "admin" ? "admin123" : "analyst123");
 
-      const user = await authApi.login(formData);
-      setSession(user);
-      localStorage.setItem("auth_user", JSON.stringify(user));
+      await authApi.login(formData);
+      const verified = await authApi.getMe();
+      setSession(isVerifiedAuthenticatedSession(verified) ? verified : null);
       setAuthModalOpen(false);
     } catch {
-      // Mock session fallback if backend auth endpoint is local
-      const mockUser: UserSession = {
-        id: "demo-analyst-1",
-        email: role === "admin" ? "admin@seance.internal" : "analyst@seance.internal",
-        display_name: role === "admin" ? "Admin Lead" : "Institutional Analyst",
-        role: role === "admin" ? "ADMIN" : "ANALYST",
-        tenant_id: "institutional_alpha",
-      };
-      setSession(mockUser);
-      localStorage.setItem("auth_user", JSON.stringify(mockUser));
-      setAuthModalOpen(false);
+      // Never fabricate a client-side ADMIN/ANALYST session on backend auth failure
+      clearSession();
+      setSession(null);
     }
   };
 

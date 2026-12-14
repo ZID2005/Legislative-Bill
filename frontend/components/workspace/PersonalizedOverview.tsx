@@ -172,7 +172,7 @@ export function PersonalizedOverview({
       sublabel: "Last 7 days",
       value: recentChanges,
       accentClass: "bg-sky-500",
-      href: "/live-discovery",
+      href: "/latest-bills",
     },
     industries: {
       id: "industries",

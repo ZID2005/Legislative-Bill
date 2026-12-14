@@ -22,17 +22,42 @@ Validates:
 
 from __future__ import annotations
 
+from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
 from api.app import app
+from api.auth.provider import create_session_token
+from api.dependencies import get_audit_log_repository
+from storage.audit_log_repository import AuditLogRepository
 
 client = TestClient(app)
 
-HEADERS_AUTH = {
-    "X-Tenant-ID": "tenant_test",
-    "X-User-ID": "user_test",
-}
+
+def _admin_headers() -> dict[str, str]:
+    tok = create_session_token(
+        user_id="monitoring_admin_test",
+        tenant_id="tenant_test",
+        role="ADMIN",
+    )
+    return {
+        "Authorization": f"Bearer {tok}",
+        "X-Tenant-ID": "tenant_test",
+    }
+
+
+HEADERS_AUTH = _admin_headers()
+
+
+@pytest.fixture(autouse=True)
+def _isolate_monitoring_audit_repo(tmp_path: Path):
+    """Prevent negative/RBAC monitoring API tests from writing to production storage/audit."""
+    iso_audit = AuditLogRepository(root_dir=tmp_path / "audit")
+    app.dependency_overrides[get_audit_log_repository] = lambda: iso_audit
+    try:
+        yield
+    finally:
+        app.dependency_overrides.pop(get_audit_log_repository, None)
 
 
 # ---------------------------------------------------------------------------
@@ -192,7 +217,8 @@ def test_monitoring_changes_feed() -> None:
         assert "event_id" in event
         assert "event_type" in event
         assert "jurisdiction" in event
-        assert "severity" in event
+        assert "epistemic_status" in event
+        assert "provenance" in event
 
 
 def test_monitoring_change_detail_not_found() -> None:
@@ -223,18 +249,41 @@ def test_monitoring_bill_version_history() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_monitoring_manual_check() -> None:
-    resp = client.post("/api/v1/monitoring/check", headers=HEADERS_AUTH)
-    assert resp.status_code == 200
-    data = resp.json()
+def test_monitoring_manual_check(tmp_path) -> None:
+    """Safe manual check executes strictly against isolated tmp_path storage."""
+    from api.dependencies import get_monitoring_runner
+    from services.monitoring.monitoring_runner import MonitoringRunner
+    from services.monitoring.source_registry import MonitoringSourceRegistry
+    from services.monitoring.update_processor import UpdateProcessor
+    from storage.live_knowledge_repository import LiveKnowledgeRepository
+    from storage.monitoring_repository import MonitoringRepository
 
-    assert "run_id" in data
-    assert "status" in data
-    assert "trigger" in data
-    assert data["trigger"] == "manual_api"
-    assert "sources_checked" in data
-    assert "sources_succeeded" in data
-    assert "sources_failed" in data
+    iso_mon = MonitoringRepository(monitoring_root=tmp_path / "monitoring")
+    iso_reg = MonitoringSourceRegistry(state_path=tmp_path / "monitoring" / "source_registry_state.json")
+    iso_live = LiveKnowledgeRepository(storage_dir=tmp_path / "storage")
+    iso_proc = UpdateProcessor(monitoring_repo=iso_mon, live_knowledge_repo=iso_live)
+    iso_runner = MonitoringRunner(
+        source_registry=iso_reg,
+        monitoring_repo=iso_mon,
+        update_processor=iso_proc,
+        enable_live_fetch=False,
+    )
+
+    app.dependency_overrides[get_monitoring_runner] = lambda: iso_runner
+    try:
+        resp = client.post("/api/v1/monitoring/check", headers=HEADERS_AUTH)
+        assert resp.status_code == 200
+        data = resp.json()
+
+        assert "run_id" in data
+        assert "status" in data
+        assert "trigger" in data
+        assert data["trigger"] == "manual_api"
+        assert "sources_checked" in data
+        assert "sources_succeeded" in data
+        assert "sources_failed" in data
+    finally:
+        app.dependency_overrides.pop(get_monitoring_runner, None)
 
 
 # ---------------------------------------------------------------------------

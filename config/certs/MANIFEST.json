@@ -1,0 +1,76 @@
+{
+  "schema_version": "1.0",
+  "task": "TASK 1.20B-A (C-1)",
+  "generated_at": "2026-11-30T15:53:10.386157+00:00",
+  "policy": "Contains ONLY verified publicly-trusted WebPKI intermediate CA certificates (non-self-signed) to compensate for government portals that omit server-sent intermediates in TLS handshakes. VERIFY_X509_PARTIAL_CHAIN is strictly DISABLED so every certificate chain MUST terminate at a trusted Root CA in certifi / OS store.",
+  "certificates": [
+    {
+      "label": "RapidSSL TLS RSA CA G1 (DigiCert Inc)",
+      "aia_source_url": "http://cacerts.rapidssl.com/RapidSSLTLSRSACAG1.crt",
+      "sha256_der": "4422e963ee53cd58cc9f85cd40bf5ffec0095fdf1a154535661c1c06bcadc69b",
+      "subject": {
+        "countryName": "US",
+        "organizationName": "DigiCert Inc",
+        "organizationalUnitName": "www.digicert.com",
+        "commonName": "RapidSSL TLS RSA CA G1"
+      },
+      "issuer": {
+        "countryName": "US",
+        "organizationName": "DigiCert Inc",
+        "organizationalUnitName": "www.digicert.com",
+        "commonName": "DigiCert Global Root G2"
+      },
+      "is_self_signed": false,
+      "root_anchor_in_certifi": "DigiCert Global Root G2",
+      "not_before": "Nov  2 12:24:33 2017 GMT",
+      "not_after": "Nov  2 12:24:33 2027 GMT",
+      "used_by": [
+        "state_andhra_pradesh (aplegislature.org)"
+      ]
+    },
+    {
+      "label": "Let's Encrypt YR1 (ISRG)",
+      "aia_source_url": "http://yr1.i.lencr.org/",
+      "sha256_der": "13949634d99cd6fd6aa80bc034fefacceb1969feef986586713ecdbb05758d3f",
+      "subject": {
+        "countryName": "US",
+        "organizationName": "Let's Encrypt",
+        "commonName": "YR1"
+      },
+      "issuer": {
+        "countryName": "US",
+        "organizationName": "ISRG",
+        "commonName": "Root YR"
+      },
+      "is_self_signed": false,
+      "root_anchor_in_certifi": "ISRG Root X1 (via cross-signed Root YR)",
+      "not_before": "Sep  3 00:00:00 2025 GMT",
+      "not_after": "Sep  2 23:59:59 2028 GMT",
+      "used_by": [
+        "state_karnataka (kla.kar.nic.in)"
+      ]
+    },
+    {
+      "label": "ISRG Root YR (Cross-Signed Intermediate by ISRG Root X1)",
+      "aia_source_url": "http://yr.i.lencr.org/",
+      "sha256_der": "072639d0b140d5bffae16ad9c3f6cc6086040621f51ee61a6d46a8915c07cf76",
+      "subject": {
+        "countryName": "US",
+        "organizationName": "ISRG",
+        "commonName": "Root YR"
+      },
+      "issuer": {
+        "countryName": "US",
+        "organizationName": "Internet Security Research Group",
+        "commonName": "ISRG Root X1"
+      },
+      "is_self_signed": false,
+      "root_anchor_in_certifi": "ISRG Root X1",
+      "not_before": "May 13 00:00:00 2026 GMT",
+      "not_after": "Sep  2 23:59:59 2032 GMT",
+      "used_by": [
+        "state_karnataka (kla.kar.nic.in)"
+      ]
+    }
+  ]
+}

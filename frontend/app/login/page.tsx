@@ -12,6 +12,11 @@ import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { authApi, AuthStatus } from "@/lib/api/auth";
+import {
+  clearSession,
+  sanitizeRedirectPath,
+  setSessionToken,
+} from "@/lib/auth/session";
 import { SeanceBrand } from "@/components/brand/SeanceBrand";
 
 export default function LoginPage() {
@@ -24,7 +29,7 @@ export default function LoginPage() {
   const [success, setSuccess] = useState(false);
 
   useEffect(() => {
-    authApi.getStatus().then(setAuthStatus).catch(() => {});
+    authApi.getStatus().then(setAuthStatus).catch(() => { });
   }, []);
 
   const handleLogin = async (e: React.FormEvent) => {
@@ -38,16 +43,30 @@ export default function LoginPage() {
 
     try {
       const formData = new FormData();
-      formData.append("username", email);
+      formData.append("username", email.trim());
       formData.append("password", password);
 
       const resp = await authApi.login(formData);
+      const token = resp?.access_token || resp?.token;
+      if (!token || !setSessionToken(token)) {
+        clearSession();
+        setError("Authentication server did not issue a valid session token.");
+        return;
+      }
+
+      const rawNext =
+        typeof window !== "undefined"
+          ? new URLSearchParams(window.location.search).get("next")
+          : null;
+      const destination = sanitizeRedirectPath(rawNext, "/workspace");
+
       setSuccess(true);
       setTimeout(() => {
-        router.push("/workspace");
+        router.push(destination);
       }, 500);
     } catch (err: any) {
-      setError(err.message || "Authentication failed. Please verify credentials.");
+      clearSession();
+      setError(err?.message || "Authentication failed. Please verify credentials.");
     } finally {
       setLoading(false);
     }
@@ -162,8 +181,8 @@ export default function LoginPage() {
             <span>ℹ</span> Identity Provider Integration Boundary
           </div>
           <p>
-            Mode: <span className="font-mono text-blue-400">{authStatus?.auth_mode || "INITIALIZING"}</span> ·{" "}
-            SSO: <span className="font-mono text-amber-400">{authStatus?.sso_status || "NOT_CONFIGURED"}</span>
+            Mode: <span className="font-mono text-blue-400">{authStatus?.ACTIVE_PROVIDER || authStatus?.auth_mode || "INITIALIZING"}</span> ·{" "}
+            SSO: <span className="font-mono text-amber-400">{authStatus?.AUTH_PROVIDER_NOT_CONFIGURED || authStatus?.sso_status || "NOT_CONFIGURED"}</span>
           </p>
           <p className="text-[var(--text-faint)]">
             Enterprise Okta / SAML / Azure AD requires external IdP credentials. Standard HMAC/PBKDF2 session auth is currently active.

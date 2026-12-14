@@ -20,6 +20,7 @@ import React, { useEffect, useState, useCallback, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { alertsApi } from "@/lib/api/alerts";
 import { authApi, UserSession, OrganizationDetails, MemberItem, AuthStatus } from "@/lib/api/auth";
+import { isVerifiedAuthenticatedSession } from "@/lib/auth/session";
 import { apiClient } from "@/lib/api/client";
 import type { AlertPreferenceResponse } from "@/types/api";
 
@@ -97,7 +98,11 @@ function SettingsContent() {
         authApi.listMembers(),
       ]);
 
-      if (u.status === "fulfilled") setUser(u.value);
+      if (u.status === "fulfilled" && isVerifiedAuthenticatedSession(u.value)) {
+        setUser(u.value);
+      } else {
+        setUser(null);
+      }
       if (status.status === "fulfilled") setAuthStatus(status.value);
       if (o.status === "fulfilled") setOrg(o.value);
       if (memResp.status === "fulfilled") setMembers(memResp.value.items || []);

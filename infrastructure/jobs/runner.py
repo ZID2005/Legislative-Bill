@@ -177,11 +177,11 @@ class BackgroundJobRunner:
     # ------------------------------------------------------------------
 
     def run_legislative_monitoring(self) -> JobRecord:
-        """Execute legislative monitoring check."""
+        """Execute legislative monitoring check with live official-source fetchers enabled."""
         def _task():
             from services.monitoring.monitoring_runner import MonitoringRunner
-            runner = MonitoringRunner()
-            summary = runner.run_once(trigger="scheduled_job")
+            runner = MonitoringRunner(enable_live_fetch=True)
+            summary = runner.run_once(trigger="scheduled_job", live_fetch=True)
             return summary
         return self.execute_with_lock(JobType.LEGISLATIVE_MONITORING, _task, lock_expire_seconds=300)
 

@@ -68,8 +68,13 @@ from storage.watchlist_repository import WatchlistRepository
 
 
 @pytest.fixture(scope="module")
-def client() -> TestClient:
+def client(tmp_path_factory: pytest.TempPathFactory) -> TestClient:
+    from api.dependencies import get_audit_log_repository
+    from storage.audit_log_repository import AuditLogRepository
+
     app = create_app()
+    iso_audit = AuditLogRepository(root_dir=tmp_path_factory.mktemp("val830_audit"))
+    app.dependency_overrides[get_audit_log_repository] = lambda: iso_audit
     return TestClient(app)
 
 
@@ -84,6 +89,19 @@ def auth_headers() -> dict[str, str]:
         "Authorization": f"Bearer {token}",
         "X-Tenant-ID": "tenant_validation_30",
         "X-User-ID": "test_analyst_30",
+    }
+
+
+@pytest.fixture(scope="module")
+def admin_auth_headers() -> dict[str, str]:
+    token = create_session_token(
+        user_id="test_admin_30",
+        tenant_id="tenant_validation_30",
+        role="ADMIN",
+    )
+    return {
+        "Authorization": f"Bearer {token}",
+        "X-Tenant-ID": "tenant_validation_30",
     }
 
 
@@ -171,15 +189,23 @@ def test_03_journey_c_state_bill_firewall(client: TestClient, auth_headers: dict
     assert ms_data.get("is_modeled", False) is False
 
 
-def test_04_journey_d_live_bill_isolation(client: TestClient, auth_headers: dict[str, str]):
+def test_04_journey_d_live_bill_isolation(
+    client: TestClient,
+    auth_headers: dict[str, str],
+    admin_auth_headers: dict[str, str],
+):
     """JOURNEY D — LIVE BILL: Newly discovered live bill remains strictly isolated from frozen quantitative models."""
-    mon_resp = client.get("/api/v1/monitoring/overview", headers=auth_headers)
+    # Task 1.20B-D2: Ordinary MEMBER cannot access operational monitoring endpoints (403)
+    assert client.get("/api/v1/monitoring/overview", headers=auth_headers).status_code == 403
+    assert client.get("/api/v1/monitoring/live-knowledge", headers=auth_headers).status_code == 403
+
+    mon_resp = client.get("/api/v1/monitoring/overview", headers=admin_auth_headers)
     assert mon_resp.status_code == 200
     m_data = mon_resp.json()
     assert "total_sources" in m_data
 
-    # Live knowledge check
-    live_resp = client.get("/api/v1/monitoring/live-knowledge", headers=auth_headers)
+    # Live knowledge check (verified ADMIN)
+    live_resp = client.get("/api/v1/monitoring/live-knowledge", headers=admin_auth_headers)
     assert live_resp.status_code == 200
     l_data = live_resp.json()
     assert "items" in l_data
@@ -289,12 +315,19 @@ def test_11_api_contract_anticipation_and_evidence(client: TestClient, auth_head
     assert r_pair.status_code in (200, 404)
 
 
-def test_12_api_contract_monitoring_and_scheduler(client: TestClient, auth_headers: dict[str, str]):
-    """API contract audit: monitoring runner, sources, and status."""
-    r_mon = client.get("/api/v1/monitoring/status", headers=auth_headers)
+def test_12_api_contract_monitoring_and_scheduler(
+    client: TestClient,
+    auth_headers: dict[str, str],
+    admin_auth_headers: dict[str, str],
+):
+    """API contract audit: monitoring runner, sources, and status (ADMIN/OWNER protected)."""
+    assert client.get("/api/v1/monitoring/status", headers=auth_headers).status_code == 403
+    assert client.get("/api/v1/monitoring/sources", headers=auth_headers).status_code == 403
+
+    r_mon = client.get("/api/v1/monitoring/status", headers=admin_auth_headers)
     assert r_mon.status_code == 200
 
-    r_src = client.get("/api/v1/monitoring/sources", headers=auth_headers)
+    r_src = client.get("/api/v1/monitoring/sources", headers=admin_auth_headers)
     assert r_src.status_code == 200
 
 
@@ -526,9 +559,12 @@ def test_21_portfolio_isin_validation_and_unsupported_entity(client: TestClient,
         )
 
 
-def test_22_live_discovery_unique_identity_and_provenance(client: TestClient, auth_headers: dict[str, str]):
+def test_22_live_discovery_unique_identity_and_provenance(
+    client: TestClient,
+    admin_auth_headers: dict[str, str],
+):
     """Live discovery records maintain unique identity and source provenance."""
-    resp = client.get("/api/v1/monitoring/sources", headers=auth_headers)
+    resp = client.get("/api/v1/monitoring/sources", headers=admin_auth_headers)
     assert resp.status_code == 200
     sources = resp.json().get("items", [])
     assert len(sources) > 0

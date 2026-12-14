@@ -1,4 +1,4 @@
-﻿/**
+/**
  * app/signup/page.tsx
  * ===================
  * SaaS Tenant & Organization Registration.
@@ -41,10 +41,13 @@ export default function SignupPage() {
         password: password,
       });
 
-      // Automatically log in with new credentials
+      // Automatically log in with new credentials and persist Bearer JWT session
       const formData = new FormData();
       formData.append("username", email.trim().toLowerCase());
       formData.append("password", password);
+      if (resp?.tenant_id) {
+        formData.append("tenant_id", String(resp.tenant_id));
+      }
       await authApi.login(formData);
 
       setSuccess(true);

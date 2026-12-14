@@ -23,6 +23,8 @@ import type {
   MonitoringSourceItem,
   PaginatedResponse,
 } from "@/types/api";
+import { isApiError } from "@/lib/errors";
+import { AdminRouteGuard } from "@/components/auth/AdminRouteGuard";
 import { monitoringApi } from "@/lib/api/monitoring";
 import { JurisdictionBanner } from "@/components/monitoring/JurisdictionBanner";
 import { MonitoringOverviewPanel } from "@/components/monitoring/MonitoringOverviewPanel";
@@ -70,7 +72,30 @@ const TABS: TabItem[] = [
 // Main component
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// Backend-Verified ADMIN / OWNER Gate (Fail-Closed via Shared AdminRouteGuard)
+// ---------------------------------------------------------------------------
+
 export function MonitoringCenterContent() {
+  return (
+    <AdminRouteGuard
+      fallbackRoute="/monitoring"
+      resourceName="Legislative Monitoring & Discovery Center"
+      resourceDescription="The Legislative Monitoring & Discovery Center requires a verified administrator session. Redirecting to sign in…"
+      testIdPrefix="monitoring"
+    >
+      {({ onAuthFailure }) => (
+        <AuthorizedMonitoringCenter onAuthFailure={onAuthFailure} />
+      )}
+    </AdminRouteGuard>
+  );
+}
+
+function AuthorizedMonitoringCenter({
+  onAuthFailure,
+}: {
+  onAuthFailure: (statusCode: 401 | 403) => void;
+}) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -153,6 +178,17 @@ export function MonitoringCenterContent() {
   // Data fetching
   // ---------------------------------------------------------------------------
 
+  const handleAuthError = useCallback(
+    (err: unknown): boolean => {
+      if (isApiError(err) && (err.status === 401 || err.status === 403)) {
+        onAuthFailure(err.status);
+        return true;
+      }
+      return false;
+    },
+    [onAuthFailure]
+  );
+
   const fetchOverview = useCallback(async () => {
     setOverviewLoading(true);
     setOverviewError(null);
@@ -160,11 +196,12 @@ export function MonitoringCenterContent() {
       const data = await monitoringApi.getOverview();
       setOverview(data);
     } catch (e: unknown) {
+      if (handleAuthError(e)) return;
       setOverviewError((e as Error).message ?? "Failed to load overview");
     } finally {
       setOverviewLoading(false);
     }
-  }, []);
+  }, [handleAuthError]);
 
   const fetchSources = useCallback(async () => {
     setSourcesLoading(true);
@@ -177,11 +214,12 @@ export function MonitoringCenterContent() {
       });
       setSources(data);
     } catch (e: unknown) {
+      if (handleAuthError(e)) return;
       setSourcesError((e as Error).message ?? "Failed to load sources");
     } finally {
       setSourcesLoading(false);
     }
-  }, [sourcePage, sourceJurisdiction]);
+  }, [sourcePage, sourceJurisdiction, handleAuthError]);
 
   const fetchRuns = useCallback(async () => {
     setRunsLoading(true);
@@ -190,11 +228,12 @@ export function MonitoringCenterContent() {
       const data = await monitoringApi.getRuns({ page: runsPage, limit: 20 });
       setRuns(data);
     } catch (e: unknown) {
+      if (handleAuthError(e)) return;
       setRunsError((e as Error).message ?? "Failed to load run history");
     } finally {
       setRunsLoading(false);
     }
-  }, [runsPage]);
+  }, [runsPage, handleAuthError]);
 
   const fetchChanges = useCallback(async () => {
     setChangesLoading(true);
@@ -209,11 +248,12 @@ export function MonitoringCenterContent() {
       });
       setChanges(data);
     } catch (e: unknown) {
+      if (handleAuthError(e)) return;
       setChangesError((e as Error).message ?? "Failed to load change events");
     } finally {
       setChangesLoading(false);
     }
-  }, [changesPage, changesFilters]);
+  }, [changesPage, changesFilters, handleAuthError]);
 
   const fetchDiscovery = useCallback(async () => {
     setDiscoveryLoading(true);
@@ -225,11 +265,12 @@ export function MonitoringCenterContent() {
       });
       setDiscovery(data);
     } catch (e: unknown) {
+      if (handleAuthError(e)) return;
       setDiscoveryError((e as Error).message ?? "Failed to load discovery feed");
     } finally {
       setDiscoveryLoading(false);
     }
-  }, [discoveryPage]);
+  }, [discoveryPage, handleAuthError]);
 
   // Tab-gated fetching
   useEffect(() => {
@@ -262,9 +303,12 @@ export function MonitoringCenterContent() {
     setSourceDetailError(null);
     monitoringApi.getSource(selectedSourceId)
       .then((d) => setSourceDetail(d))
-      .catch((e: unknown) => setSourceDetailError((e as Error).message ?? "Failed to load source detail"))
+      .catch((e: unknown) => {
+        if (handleAuthError(e)) return;
+        setSourceDetailError((e as Error).message ?? "Failed to load source detail");
+      })
       .finally(() => setSourceDetailLoading(false));
-  }, [selectedSourceId]);
+  }, [selectedSourceId, handleAuthError]);
 
   // Change event detail fetch
   useEffect(() => {
@@ -276,9 +320,12 @@ export function MonitoringCenterContent() {
     setEventDetailError(null);
     monitoringApi.getChangeDetail(selectedEventId)
       .then((d) => setEventDetail(d))
-      .catch((e: unknown) => setEventDetailError((e as Error).message ?? "Failed to load change detail"))
+      .catch((e: unknown) => {
+        if (handleAuthError(e)) return;
+        setEventDetailError((e as Error).message ?? "Failed to load change detail");
+      })
       .finally(() => setEventDetailLoading(false));
-  }, [selectedEventId]);
+  }, [selectedEventId, handleAuthError]);
 
   // ---------------------------------------------------------------------------
   // URL Parameter Synchronization Handlers

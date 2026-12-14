@@ -1,4 +1,4 @@
-﻿/**
+/**
  * components/layout/Header.tsx
  * =============================
  * Top navigation header with global search (Cmd+K), notification bell,
@@ -15,6 +15,10 @@ import { useSearch } from "@/hooks/useSearch";
 import { SearchInput } from "@/components/ui/SearchInput";
 import type { SearchResultItem } from "@/types/api";
 import { UserSession, authApi } from "@/lib/api/auth";
+import {
+  isVerifiedAuthenticatedSession,
+  onAuthSessionChange,
+} from "@/lib/auth/session";
 import {
   BillsIcon,
   CompaniesIcon,
@@ -104,17 +108,34 @@ export function Header({ title, notificationCount = 0 }: HeaderProps) {
   const profileRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (typeof window !== "undefined") {
-      const stored = localStorage.getItem("auth_user");
-      if (stored) {
-        try {
-          setSession(JSON.parse(stored));
-        } catch {
-          // ignore
-        }
+    if (typeof window === "undefined") return;
+    let cancelled = false;
+    const syncSession = () => {
+      try {
+        window.localStorage.removeItem("auth_user");
+        window.localStorage.removeItem("auth_token");
+      } catch {
+        // ignore storage errors
       }
-      authApi.getMe().then(setSession).catch(() => {});
-    }
+      authApi
+        .getMe()
+        .then((user) => {
+          if (!cancelled) {
+            setSession(isVerifiedAuthenticatedSession(user) ? user : null);
+          }
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setSession(null);
+          }
+        });
+    };
+    syncSession();
+    const unsubscribe = onAuthSessionChange(syncSession);
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
   }, []);
 
   // Cmd+K / Ctrl+K shortcut

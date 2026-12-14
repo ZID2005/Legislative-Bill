@@ -1,8 +1,12 @@
 keyword,bill_type
-Amendment,Amendment Bill
-Repeal,Repealing Bill
-Finance,Money Bill
-Appropriation,Money Bill
 Constitution,Constitution Amendment Bill
+Ordinance,Ordinance
+Rules,Subordinate Rules
+Regulations,Subordinate Regulations
+Gazette,Gazette Notification
+Appropriation,Money Bill
+Finance,Money Bill
+Repeal,Repealing Bill
 Validation,Validation Bill
+Amendment,Amendment Bill
 Ordinary,Ordinary Bill

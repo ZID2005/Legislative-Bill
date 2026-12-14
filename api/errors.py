@@ -22,7 +22,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from config.logging_config import get_logger
+from config.logging_config import RedactingFilter, get_logger
 
 logger = get_logger(__name__)
 
@@ -204,7 +204,8 @@ def register_error_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(Exception)
     async def generic_exception_handler(request: Request, exc: Exception) -> JSONResponse:
-        logger.error("Unhandled API error: %s", exc, exc_info=True)
+        safe_exc_summary = RedactingFilter.redact_text(f"{type(exc).__name__}: {exc}")
+        logger.error("Unhandled API error: %s", safe_exc_summary, exc_info=True)
         # Redact internal details in production
         return JSONResponse(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,

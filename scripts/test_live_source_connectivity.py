@@ -80,10 +80,15 @@ def test_source_connectivity(source: Any) -> dict[str, Any]:
         },
     )
 
-    # First attempt: standard verified TLS context
+    # Strict verified TLS context only (Task 1.20B-A C-1: no unverified fallback)
+    from services.monitoring.tls_policy import (
+        build_strict_tls_context,
+        extract_ssl_verification_details,
+    )
+
     start_time = time.monotonic()
     try:
-        ctx = ssl.create_default_context()
+        ctx = build_strict_tls_context()
         with urllib.request.urlopen(req, timeout=TIMEOUT_SECONDS, context=ctx) as resp:
             elapsed_ms = round((time.monotonic() - start_time) * 1000, 2)
             code = resp.getcode()
@@ -128,36 +133,19 @@ def test_source_connectivity(source: Any) -> dict[str, Any]:
         return result
 
     except (ssl.SSLError, urllib.error.URLError) as ue:
-        # Check if it was an SSL certificate verification failure
-        is_ssl_err = isinstance(ue, ssl.SSLError) or "CERTIFICATE_VERIFY_FAILED" in str(ue)
-        if is_ssl_err:
-            print("  [WARN] Verified TLS failed. Testing unverified TLS fallback for state govt portal...")
-            try:
-                start_unverified = time.monotonic()
-                unverified_ctx = ssl._create_unverified_context()
-                with urllib.request.urlopen(req, timeout=TIMEOUT_SECONDS, context=unverified_ctx) as resp:
-                    elapsed_ms = round((time.monotonic() - start_unverified) * 1000, 2)
-                    code = resp.getcode()
-                    content = resp.read(65536)
-                    result["http_code"] = code
-                    result["response_time_ms"] = elapsed_ms
-                    result["bytes_received"] = len(content)
-                    result["tls_verified"] = False
-                    result["status"] = "DEGRADED"
-                    result["error"] = "Self-signed or unverified SSL certificate on government portal"
-                    result["parse_check"] = "HTML_PARSABLE" if "<html" in content.decode("utf-8", errors="replace").lower() else "OPAQUE"
-                    print(f"  [RESULT] Status=DEGRADED (Unverified TLS) | HTTP {code} | {elapsed_ms}ms | {len(content)} bytes")
-                    return result
-            except Exception as unv_err:
-                elapsed_ms = round((time.monotonic() - start_time) * 1000, 2)
-                result["response_time_ms"] = elapsed_ms
-                result["status"] = "FAILED"
-                result["error"] = f"TLS & Unverified TLS failed: {unv_err}"
-                print(f"  [RESULT] Status=FAILED | Error: {unv_err}")
-                return result
-
+        # Strict fail-closed policy (Task 1.20B-A C-1): never retry with unverified TLS
+        is_ssl_err, cert_details = extract_ssl_verification_details(ue)
         elapsed_ms = round((time.monotonic() - start_time) * 1000, 2)
         result["response_time_ms"] = elapsed_ms
+        if is_ssl_err:
+            result["tls_verified"] = False
+            result["status"] = "UNVERIFIED"
+            result["failure_category"] = "TLS_CERTIFICATE_VERIFICATION_FAILED"
+            result["certificate_verification_result"] = cert_details
+            result["error"] = f"Strict TLS verification failed (fail-closed): {cert_details.get('verify_message') or ue}"
+            print(f"  [RESULT] Status=UNVERIFIED (Strict TLS Failed) | {elapsed_ms}ms | Error: {result['error']}")
+            return result
+
         if "timed out" in str(ue).lower():
             result["status"] = "NOT_AVAILABLE"
             result["error"] = f"Connection timed out after {TIMEOUT_SECONDS}s"

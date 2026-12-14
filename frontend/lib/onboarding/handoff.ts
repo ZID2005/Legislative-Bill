@@ -174,13 +174,13 @@ export const PERSONA_CONFIGS: Record<CanonicalPersona, PersonaConfig> = {
       "Statutory tracking across Parliament and State Legislative Assemblies. Independent regulatory intelligence.",
     recommendedActions: [
       {
-        title: "Legislative Monitoring Center",
+        title: "Latest Legislative Developments",
         description:
-          "Track bill introductions, committee scrutinies, and official gazette notifications in real-time.",
-        href: "/monitoring",
+          "Track bill introductions, committee scrutinies, and official gazette notifications across Parliament and State Assemblies.",
+        href: "/latest-bills",
         icon: "🏛",
         badge: "Compliance Radar",
-        actionText: "Open Monitoring Center →",
+        actionText: "Explore Latest Developments →",
       },
       {
         title: "Corporate Exposure Matrix",
@@ -315,13 +315,13 @@ export const PERSONA_CONFIGS: Record<CanonicalPersona, PersonaConfig> = {
         actionText: "Explore Your State →",
       },
       {
-        title: "Live Legislative Intake",
+        title: "Latest Legislative Developments",
         description:
-          "Follow new measures in real time as they are introduced in Parliament and state assemblies.",
-        href: "/live-discovery",
-        icon: "📡",
-        badge: "Live Intake",
-        actionText: "View Live Intake →",
+          "Follow newly introduced and updated measures across Parliament and State Assemblies.",
+        href: "/latest-bills",
+        icon: "📜",
+        badge: "Latest Bills",
+        actionText: "View Latest Developments →",
       },
     ],
     keyFocusAreas: [

@@ -1102,6 +1102,32 @@ class MonitoringSourceItem(BaseModel):
         None,
         description="HEALTHY | DEGRADED | ERROR | NEVER_CHECKED | DISABLED | NOT_IMPLEMENTED | PLANNED",
     )
+    # Task 1.19.1 operational health fields
+    operational_status: Optional[str] = Field(
+        None,
+        description="LIVE | DELAYED | DEGRADED | OFFLINE | UNVERIFIED",
+    )
+    operational_detail: Optional[str] = None
+    freshness_threshold_hours: Optional[int] = None
+    last_live_checked_at: Optional[str] = None
+    last_live_success_at: Optional[str] = None
+    documents_discovered: int = 0
+    documents_processed: int = 0
+    documents_rejected: int = 0
+    documents_quarantined: int = 0
+    failed_count: int = 0
+    retry_count: int = 0
+    last_check_mode: Optional[str] = None
+    tls_degraded: bool = False
+    # Task 1.20B-A (C-1 / C-4) 5-stage truthful sync timestamps & verification state
+    last_attempted_at: Optional[str] = None
+    last_connected_at: Optional[str] = None
+    last_content_retrieved_at: Optional[str] = None
+    last_extracted_at: Optional[str] = None
+    last_verified_sync_at: Optional[str] = None
+    tls_verified: Optional[bool] = None
+    extraction_status: Optional[str] = None
+    empty_result_verified: bool = False
 
 
 class MonitoringSourceDetailResponse(BaseModel):
@@ -1221,10 +1247,292 @@ class LiveKnowledgeRecordItem(BaseModel):
     identity_matched: bool = False
     duplicate_discoveries: int = 0
     introduction_date: Optional[str] = None
+    publication_date: Optional[str] = None
+    passage_date: Optional[str] = None
     assent_date: Optional[str] = None
+    gazette_date: Optional[str] = None
+    effective_date: Optional[str] = None
     bill_status_text: Optional[str] = None
+    house: Optional[str] = None
+    ministry: Optional[str] = None
+    year: Optional[int] = None
+    document_type: str = "BILL"
+    policy_domain: Optional[str] = None
+    language: str = "en"
+    recognition_status: str = "RECOGNIZED"
+    recognition_confidence: float = 1.0
+    event_category: str = "NEWLY_DISCOVERED"
     summary: Optional[str] = None
     tags: list[str] = Field(default_factory=list)
+
+
+class SourceHealthSummaryItem(BaseModel):
+    """Compact non-sensitive source-health entry for the Latest Bills Discovery Centre."""
+    source_id: str
+    source_name: str
+    jurisdiction: str
+    state: Optional[str] = None
+    authority_name: Optional[str] = None
+    source_url: str
+    enabled: bool
+    status: str
+    operational_status: str = Field(..., description="LIVE | DELAYED | DEGRADED | OFFLINE | UNVERIFIED")
+    operational_detail: str = ""
+    polling_interval_hours: int
+    freshness_threshold_hours: int
+    last_checked_at: Optional[str] = None
+    last_success_at: Optional[str] = None
+    last_error_at: Optional[str] = None
+    has_error: bool = False
+    error_summary: Optional[str] = None
+    documents_discovered: int = 0
+    documents_processed: int = 0
+    documents_quarantined: int = 0
+    failed_count: int = 0
+    # Task 1.20B-A (C-1 / C-4) truthful stage timestamps & verification status
+    last_attempted_at: Optional[str] = None
+    last_connected_at: Optional[str] = None
+    last_content_retrieved_at: Optional[str] = None
+    last_extracted_at: Optional[str] = None
+    last_verified_sync_at: Optional[str] = None
+    tls_verified: Optional[bool] = None
+    extraction_status: Optional[str] = None
+
+
+class LatestBillsSourceHealth(BaseModel):
+    """Aggregate source monitoring health summary backed by actual connector telemetry."""
+    overall_status: str = Field(..., description="LIVE | DELAYED | DEGRADED | OFFLINE | UNVERIFIED")
+    status_summary: str
+    last_successful_sync: Optional[str] = None
+    next_scheduled_check: Optional[str] = None
+    scheduler_active: bool = False
+    monitored_sources_count: int = 0
+    total_configured_sources: int = 0
+    planned_sources_count: int = 0
+    live_sources_count: int = 0
+    delayed_sources_count: int = 0
+    degraded_sources_count: int = 0
+    offline_sources_count: int = 0
+    unverified_sources_count: int = 0
+    sources: list[SourceHealthSummaryItem] = Field(default_factory=list)
+
+
+class LatestBillChangeSnippet(BaseModel):
+    """Compact version/change trail item attached to a Latest Bill."""
+    event_type: str
+    field_name: Optional[str] = None
+    old_value: Optional[Any] = None
+    new_value: Optional[Any] = None
+    detected_at: str
+    source_id: str = ""
+
+
+class LatestBillItem(BaseModel):
+    """Single verified live-discovered legislative record for the Latest Bills Centre."""
+    record_id: str
+    canonical_bill_id: str
+    dossier_bill_id: str
+    title: str
+    short_title: Optional[str] = None
+    bill_number: Optional[str] = None
+    jurisdiction: str
+    state: Optional[str] = None
+    house: Optional[str] = None
+    ministry: Optional[str] = None
+    year: Optional[int] = None
+    document_type: str = "BILL"
+    legislative_status: str = "discovered"
+    live_status: str = "DISCOVERED"
+    event_category: str = "NEWLY_DISCOVERED"
+    policy_domain: Optional[str] = None
+    summary: Optional[str] = None
+    language: str = "en"
+    # Strictly separated legislative vs pipeline dates
+    introduction_date: Optional[str] = None
+    publication_date: Optional[str] = None
+    passage_date: Optional[str] = None
+    assent_date: Optional[str] = None
+    gazette_date: Optional[str] = None
+    effective_date: Optional[str] = None
+    discovered_at: str
+    last_updated_at: str
+    verified_at: Optional[str] = None
+    # Provenance & official links
+    source_id: str
+    source_name: str
+    authority_name: Optional[str] = None
+    source_category: str = "PARLIAMENTARY"
+    source_url: Optional[str] = None
+    document_url: Optional[str] = None
+    # Analytical firewall & modeling eligibility
+    analytical_model_status: str = "KNOWLEDGE_ONLY"
+    modeling_eligibility: str = "KNOWLEDGE_ONLY"
+    modeling_eligibility_label: str = "Live Discovery · Not Modelled"
+    recognition_status: str = "RECOGNIZED"
+    recognition_confidence: float = 1.0
+    tags: list[str] = Field(default_factory=list)
+    change_history_count: int = 0
+    recent_changes: list[LatestBillChangeSnippet] = Field(default_factory=list)
+
+
+class LatestBillsMetrics(BaseModel):
+    """Real backend-derived discovery counts for the editorial header."""
+    total_discovered: int = 0
+    matching_count: int = 0
+    recently_discovered_7d: int = 0
+    recently_discovered_30d: int = 0
+    recently_updated_7d: int = 0
+    central_count: int = 0
+    state_count: int = 0
+    quarantined_count: int = 0
+    available_states: list[str] = Field(default_factory=list)
+    available_statuses: list[str] = Field(default_factory=list)
+    available_ministries: list[str] = Field(default_factory=list)
+    available_event_categories: list[str] = Field(default_factory=list)
+
+
+class LatestBillsResponse(BaseModel):
+    """Complete API payload for administrative Latest Bills telemetry."""
+    items: list[LatestBillItem] = Field(default_factory=list)
+    total: int = 0
+    page: int = 1
+    limit: int = 20
+    pages: int = 1
+    metrics: LatestBillsMetrics
+    source_health: LatestBillsSourceHealth
+    generated_at: str
+
+
+class PublicSourceTransparencyItem(BaseModel):
+    """Sanitized public source-transparency item for /api/v1/monitoring/latest-bills."""
+    source_id: str
+    source_name: str
+    jurisdiction: str
+    state: Optional[str] = None
+    authority_name: Optional[str] = None
+    source_url: str
+    enabled: bool
+    status: str
+    operational_status: str = Field(..., description="LIVE | DELAYED | DEGRADED | OFFLINE | UNVERIFIED")
+    verification_status: str = Field(..., description="VERIFIED | DELAYED | DEGRADED | UNAVAILABLE")
+    last_success_at: Optional[str] = None
+
+
+class PublicLatestBillsSourceHealth(BaseModel):
+    """Sanitized public source verification summary omitting internal diagnostics and scheduler telemetry."""
+    overall_status: str = Field(..., description="LIVE | DELAYED | DEGRADED | OFFLINE | UNVERIFIED")
+    verification_status: str = Field(
+        ...,
+        description="VERIFIED | PARTIALLY_VERIFIED | DELAYED | DEGRADED | UNAVAILABLE",
+    )
+    status_summary: str
+    last_successful_sync: Optional[str] = None
+    monitored_sources_count: int = 0
+    total_configured_sources: int = 0
+    planned_sources_count: int = 0
+    live_sources_count: int = 0
+    sources: list[PublicSourceTransparencyItem] = Field(default_factory=list)
+
+
+class PublicLatestBillItem(BaseModel):
+    """Sanitized public legislative discovery record omitting internal processing diagnostics."""
+    record_id: str
+    canonical_bill_id: str
+    dossier_bill_id: str
+    title: str
+    short_title: Optional[str] = None
+    bill_number: Optional[str] = None
+    jurisdiction: str
+    state: Optional[str] = None
+    house: Optional[str] = None
+    ministry: Optional[str] = None
+    year: Optional[int] = None
+    document_type: str = "BILL"
+    legislative_status: str = "discovered"
+    live_status: str = "DISCOVERED"
+    event_category: str = "NEWLY_DISCOVERED"
+    policy_domain: Optional[str] = None
+    summary: Optional[str] = None
+    language: str = "en"
+    # Strictly separated legislative vs discovery dates
+    introduction_date: Optional[str] = None
+    publication_date: Optional[str] = None
+    passage_date: Optional[str] = None
+    assent_date: Optional[str] = None
+    gazette_date: Optional[str] = None
+    effective_date: Optional[str] = None
+    discovered_at: str
+    last_updated_at: str
+    verified_at: Optional[str] = None
+    # Official source transparency
+    source_id: str
+    source_name: str
+    authority_name: Optional[str] = None
+    source_category: str = "PARLIAMENTARY"
+    source_url: Optional[str] = None
+    document_url: Optional[str] = None
+    # Analytical firewall & public verification status
+    analytical_model_status: str = "KNOWLEDGE_ONLY"
+    modeling_eligibility: str = "KNOWLEDGE_ONLY"
+    modeling_eligibility_label: str = "Live Discovery · Not Modelled"
+    verification_status: str = "UNAVAILABLE"
+    tags: list[str] = Field(default_factory=list)
+    change_history_count: int = 0
+    recent_changes: list[LatestBillChangeSnippet] = Field(default_factory=list)
+
+
+class PublicLatestBillsMetrics(BaseModel):
+    """Sanitized public discovery metrics omitting internal quarantine and failure telemetry."""
+    total_discovered: int = 0
+    matching_count: int = 0
+    recently_discovered_7d: int = 0
+    recently_discovered_30d: int = 0
+    recently_updated_7d: int = 0
+    central_count: int = 0
+    state_count: int = 0
+    available_states: list[str] = Field(default_factory=list)
+    available_statuses: list[str] = Field(default_factory=list)
+    available_ministries: list[str] = Field(default_factory=list)
+    available_event_categories: list[str] = Field(default_factory=list)
+
+
+class PublicLatestBillsResponse(BaseModel):
+    """Sanitized public API payload for GET /api/v1/monitoring/latest-bills."""
+    items: list[PublicLatestBillItem] = Field(default_factory=list)
+    total: int = 0
+    page: int = 1
+    limit: int = 20
+    pages: int = 1
+    metrics: PublicLatestBillsMetrics
+    source_health: PublicLatestBillsSourceHealth
+    generated_at: str
+
+
+class QuarantineItem(BaseModel):
+    """Single quarantined document requiring audit or review."""
+    quarantine_id: str
+    source_id: str = ""
+    title: str = ""
+    jurisdiction: str = "unknown"
+    state: Optional[str] = None
+    source_url: Optional[str] = None
+    document_url: Optional[str] = None
+    recognition_status: str = "REJECTED"
+    reason: str
+    details: str = ""
+    quarantined_at: str
+    last_seen_at: str
+    occurrences: int = 1
+    review_status: str = "PENDING_REVIEW"
+
+
+class QuarantineListResponse(BaseModel):
+    """Paginated quarantine audit list."""
+    items: list[QuarantineItem] = Field(default_factory=list)
+    total: int = 0
+    page: int = 1
+    limit: int = 25
+    pages: int = 1
 
 
 class LiveKnowledgeListResponse(BaseModel):

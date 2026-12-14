@@ -190,8 +190,18 @@ def run_full_verification() -> dict:
     # Clean up watchlist
     client.delete(f"/api/v1/watchlists/{wl_id}", headers=headers_a)
 
-    # K. Monitoring API Suite (Task 8.18)
-    r_mon_overview = client.get("/api/v1/monitoring/overview")
+    # K. Monitoring API Suite (Task 8.18 / 1.20B-D2 ADMIN RBAC verified)
+    from api.auth.provider import create_session_token
+
+    admin_tok = create_session_token(
+        user_id="contract_verifier_admin",
+        tenant_id="contract_verifier_tenant",
+        role="ADMIN",
+    )
+    admin_headers = {"Authorization": f"Bearer {admin_tok}"}
+
+    assert client.get("/api/v1/monitoring/overview").status_code == 401
+    r_mon_overview = client.get("/api/v1/monitoring/overview", headers=admin_headers)
     assert r_mon_overview.status_code == 200, f"Overview failed: {r_mon_overview.text}"
     overview_data = r_mon_overview.json()
     assert overview_data["total_sources"] == 12
@@ -201,34 +211,34 @@ def run_full_verification() -> dict:
     assert overview_data["state_bills_monitored"] == 44
     assert sorted(overview_data["implemented_states"]) == ["Andhra Pradesh", "Karnataka", "Kerala", "Telangana"]
 
-    r_mon_sources = client.get("/api/v1/monitoring/sources")
+    r_mon_sources = client.get("/api/v1/monitoring/sources", headers=admin_headers)
     assert r_mon_sources.status_code == 200
     assert r_mon_sources.json()["total"] == 12
 
-    r_mon_src_det = client.get("/api/v1/monitoring/sources/central_lok_sabha")
+    r_mon_src_det = client.get("/api/v1/monitoring/sources/central_lok_sabha", headers=admin_headers)
     assert r_mon_src_det.status_code == 200
     assert r_mon_src_det.json()["source"]["source_id"] == "central_lok_sabha"
 
-    r_mon_sched = client.get("/api/v1/monitoring/scheduler")
+    r_mon_sched = client.get("/api/v1/monitoring/scheduler", headers=admin_headers)
     assert r_mon_sched.status_code == 200
     assert "config" in r_mon_sched.json()
 
-    r_mon_runs = client.get("/api/v1/monitoring/runs")
+    r_mon_runs = client.get("/api/v1/monitoring/runs", headers=admin_headers)
     assert r_mon_runs.status_code == 200
 
-    r_mon_changes = client.get("/api/v1/monitoring/changes")
+    r_mon_changes = client.get("/api/v1/monitoring/changes", headers=admin_headers)
     assert r_mon_changes.status_code == 200
 
     sample_bill_id = "the-banking-laws-amendment-bill-2024"
-    r_mon_ver = client.get(f"/api/v1/monitoring/bill-versions/{sample_bill_id}")
+    r_mon_ver = client.get(f"/api/v1/monitoring/bill-versions/{sample_bill_id}", headers=admin_headers)
     assert r_mon_ver.status_code == 200
     assert r_mon_ver.json()["bill_id"] == sample_bill_id
     assert r_mon_ver.json()["total_versions"] >= 1
 
-    r_mon_check = client.post("/api/v1/monitoring/check")
+    r_mon_check = client.post("/api/v1/monitoring/check", headers=admin_headers)
     assert r_mon_check.status_code == 200
     assert "run_id" in r_mon_check.json()
-    print("  [OK] Flow K (Monitoring API Suite): Overview, Sources, Scheduler, Runs, Changes, Bill Versions, Check verified.")
+    print("  [OK] Flow K (Monitoring API Suite): Overview, Sources, Scheduler, Runs, Changes, Bill Versions, Check verified (ADMIN JWT).")
 
     # L. Freshness API (Task 8.18)
     r_freshness = client.get("/api/v1/freshness")

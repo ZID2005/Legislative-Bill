@@ -61,14 +61,18 @@ class RedactingFilter(logging.Filter):
     """
 
     PATTERNS: list[tuple[re.Pattern, str]] = [
-        # Bearer tokens / JWTs
+        # Bearer tokens (3-part JWTs and opaque bearer strings)
         (
-            re.compile(r"Bearer\s+[A-Za-z0-9\-_=]+\.[A-Za-z0-9\-_=]+\.?[A-Za-z0-9\-_.+/=]*", re.IGNORECASE),
+            re.compile(r"Bearer\s+[A-Za-z0-9\-_=.:+/]{4,}", re.IGNORECASE),
             "Bearer [REDACTED_TOKEN]",
         ),
-        # Raw JWTs
+        # Raw JWTs and truncated JWT header/payload prefixes
         (
             re.compile(r"eyJ[A-Za-z0-9\-_=]{10,}\.eyJ[A-Za-z0-9\-_=]{10,}\.[A-Za-z0-9\-_.+/=]*"),
+            "[REDACTED_JWT]",
+        ),
+        (
+            re.compile(r"eyJ[A-Za-z0-9\-_=]{5,}(?:\.[A-Za-z0-9\-_.+/=]*)?"),
             "[REDACTED_JWT]",
         ),
         # Password parameters in URLs/JSON/key-value (quoted or unquoted)
@@ -85,40 +89,51 @@ class RedactingFilter(logging.Filter):
             re.compile(r"sk-[A-Za-z0-9]{20,}"),
             "[REDACTED_API_KEY]",
         ),
-        # PostgreSQL / Redis connection strings with passwords
+        # PostgreSQL / Redis connection strings with passwords (handles :pass@ and user:pass@)
         (
-            re.compile(r"(postgres(?:ql)?://[^:]+:)([^@]+)(@)", re.IGNORECASE),
+            re.compile(r"(postgres(?:ql)?://[^:@/\s]*:)([^@/\s]+)(@)", re.IGNORECASE),
             r"\1[REDACTED_PASSWORD]\3",
         ),
         (
-            re.compile(r"(redis://(?::[^@]+)?@)", re.IGNORECASE),
-            "redis://:[REDACTED_PASSWORD]@",
+            re.compile(r"(rediss?://[^:@/\s]*:)([^@/\s]+)(@)", re.IGNORECASE),
+            r"\1[REDACTED_PASSWORD]\3",
         ),
     ]
 
+    _SHARED_EXC_FORMATTER = logging.Formatter()
+
+    @classmethod
+    def redact_text(cls, text: str) -> str:
+        """Apply all redaction patterns deterministically to a string."""
+        scrubbed = text
+        for pattern, replacement in cls.PATTERNS:
+            scrubbed = pattern.sub(replacement, scrubbed)
+        return scrubbed
+
+    @classmethod
+    def _redact_arg(cls, value: Any) -> Any:
+        if isinstance(value, str):
+            return cls.redact_text(value)
+        if isinstance(value, BaseException):
+            raw_exc = str(value)
+            scrubbed = cls.redact_text(raw_exc)
+            if scrubbed != raw_exc:
+                return f"{type(value).__name__}: {scrubbed}"
+        return value
+
     def filter(self, record: logging.LogRecord) -> bool:
         if isinstance(record.msg, str):
-            msg = record.msg
-            for pattern, replacement in self.PATTERNS:
-                msg = pattern.sub(replacement, msg)
-            record.msg = msg
+            record.msg = self.redact_text(record.msg)
         if record.args:
             if isinstance(record.args, tuple):
-                new_args = []
-                for a in record.args:
-                    if isinstance(a, str):
-                        for pattern, replacement in self.PATTERNS:
-                            a = pattern.sub(replacement, a)
-                    new_args.append(a)
-                record.args = tuple(new_args)
+                record.args = tuple(self._redact_arg(a) for a in record.args)
             elif isinstance(record.args, dict):
-                new_args = {}
-                for k, v in record.args.items():
-                    if isinstance(v, str):
-                        for pattern, replacement in self.PATTERNS:
-                            v = pattern.sub(replacement, v)
-                    new_args[k] = v
-                record.args = new_args
+                record.args = {k: self._redact_arg(v) for k, v in record.args.items()}
+        if record.exc_text:
+            record.exc_text = self.redact_text(record.exc_text)
+        elif record.exc_info:
+            formatted_exc = self._SHARED_EXC_FORMATTER.formatException(record.exc_info)
+            record.exc_text = self.redact_text(formatted_exc)
         return True
 
 

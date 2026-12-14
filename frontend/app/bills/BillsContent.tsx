@@ -1,303 +1,503 @@
 /**
  * app/bills/BillsContent.tsx
  * ==========================
- * Task 8.31C — Institutional Parliamentary & Assembly Bills Directory.
+ * Task 1.19 — Seance Legislative Directory Redesign.
  *
- * Implements:
- * - Structured canonical index: All (66), Central (20), States (44)
- * - Dual-view mode: High-density Institutional Table (default) vs Card Grid
- * - StatePredictionFirewall banner on sub-national assembly tabs
- * - Search debouncing and sorting
- * - Pagination controls
+ * Preserves 100% of authoritative legislative records, API contracts,
+ * statutory firewalls, sorting, pagination, search, table/cards views,
+ * and dossier navigation while elevating visual hierarchy, typography,
+ * responsive layout, and dual-theme (Mercury Dark + Seance Light) parity.
  */
 
 "use client";
 
-import React, { useEffect, useState } from "react";
-import Link from "next/link";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { billsApi } from "@/lib/api/bills";
 import type { BillSummaryItem, PaginatedResponse } from "@/types/api";
-import { JurisdictionBadge, StatusBadge } from "@/components/ui/Badge";
-import { CapabilityBadge } from "@/components/coverage/CapabilityBadge";
-import { StatePredictionFirewall } from "@/components/firewalls/StatePredictionFirewall";
-import { SearchInput } from "@/components/ui/SearchInput";
-import { Pagination } from "@/components/ui/Pagination";
-import { InstitutionalTable, type TableColumn } from "@/components/ui/InstitutionalTable";
-import { ErrorState, SkeletonCard, EmptyState } from "@/components/ui/Skeleton";
-import { getCapabilityLevel } from "@/lib/utils";
-import { EpistemicBadge } from "@/components/ui/EpistemicBadge";
-import { cn } from "@/lib/utils";
+import { ErrorState } from "@/components/ui/Skeleton";
+import { DirectoryHeader } from "@/components/bills/directory/DirectoryHeader";
+import {
+  JurisdictionSegmentedNav,
+  type JurisdictionSegmentValue,
+} from "@/components/bills/directory/JurisdictionSegmentedNav";
+import {
+  DirectorySearchAndFilters,
+  type DirectoryFiltersState,
+} from "@/components/bills/directory/DirectorySearchAndFilters";
+import {
+  DirectoryTableView,
+  type TableSortColumn,
+} from "@/components/bills/directory/DirectoryTableView";
+import { DirectoryCardsView } from "@/components/bills/directory/DirectoryCardsView";
+import {
+  DirectoryEmptyState,
+  DirectoryLoadingSkeleton,
+  DirectoryPagination,
+  DirectoryStateBoundaryNotice,
+} from "@/components/bills/directory/DirectorySupportViews";
 
 const LIMIT = 25;
+const SEARCH_DEBOUNCE_MS = 180;
+
+function normalizeJurisdiction(raw: string | null | undefined): JurisdictionSegmentValue {
+  if (!raw) return "";
+  const lower = raw.trim().toLowerCase();
+  if (lower === "central" || lower === "state") return lower;
+  return "";
+}
+
+function normalizeSortBy(
+  raw: string | null | undefined
+): DirectoryFiltersState["sortBy"] {
+  if (raw === "year" || raw === "title" || raw === "introduction_date") {
+    return raw;
+  }
+  return "introduction_date";
+}
+
+function normalizeSortOrder(
+  raw: string | null | undefined
+): DirectoryFiltersState["sortOrder"] {
+  return raw === "asc" ? "asc" : "desc";
+}
 
 export default function BillsContent() {
-  const [data, setData] = useState<PaginatedResponse<BillSummaryItem> | null>(null);
-  const [page, setPage] = useState(1);
-  const [search, setSearch] = useState("");
-  const [jurisdiction, setJurisdiction] = useState<string>("");
-  const [viewMode, setViewMode] = useState<"table" | "grid">("table");
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const router = useRouter();
+  const pathname = usePathname() || "/bills";
+  const searchParams = useSearchParams();
 
+  // Safely read initial URL query parameters (resilient in isolated unit tests)
+  const initialQuery =
+    searchParams?.get("q") ?? searchParams?.get("search") ?? "";
+  const initialJurisdiction = normalizeJurisdiction(
+    searchParams?.get("jurisdiction")
+  );
+  const initialView =
+    searchParams?.get("view") === "cards" || searchParams?.get("view") === "grid"
+      ? "grid"
+      : "table";
+  const initialPage = Math.max(
+    1,
+    parseInt(searchParams?.get("page") || "1", 10) || 1
+  );
+
+  const [jurisdiction, setJurisdiction] =
+    useState<JurisdictionSegmentValue>(initialJurisdiction);
+  const [searchInput, setSearchInput] = useState<string>(initialQuery);
+  const [appliedSearch, setAppliedSearch] = useState<string>(
+    initialQuery.trim()
+  );
+  const [viewMode, setViewMode] = useState<"table" | "grid">(initialView);
+  const [page, setPage] = useState<number>(initialPage);
+
+  const [filters, setFilters] = useState<DirectoryFiltersState>({
+    status: searchParams?.get("status") ?? "",
+    modelingEligibility: searchParams?.get("modeling_eligibility") ?? "",
+    state: searchParams?.get("state") ?? "",
+    hasExposure: searchParams?.get("has_company_exposure") ?? "",
+    sortBy: normalizeSortBy(searchParams?.get("sort_by")),
+    sortOrder: normalizeSortOrder(searchParams?.get("sort_order")),
+  });
+
+  const [tableSortColumn, setTableSortColumn] =
+    useState<TableSortColumn>(null);
+  const [tableSortDirection, setTableSortDirection] = useState<"asc" | "desc">(
+    "desc"
+  );
+
+  const [data, setData] = useState<PaginatedResponse<BillSummaryItem> | null>(
+    null
+  );
+  const [totalIndexed, setTotalIndexed] = useState<number | null>(null);
+  const [resolvedKey, setResolvedKey] = useState<string>("");
+  const [error, setError] = useState<string | null>(null);
+  const [retryNonce, setRetryNonce] = useState<number>(0);
+  const [navigatingBillId, setNavigatingBillId] = useState<string | null>(null);
+
+  const lastSyncedQueryRef = useRef<string>(searchParams?.toString() ?? "");
+
+  // Respond to external browser Back / Forward URL changes
+  const serializedSearchParams = searchParams?.toString() ?? "";
+  useEffect(() => {
+    if (serializedSearchParams === lastSyncedQueryRef.current) return;
+    lastSyncedQueryRef.current = serializedSearchParams;
+
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (cancelled) return;
+      const sp = new URLSearchParams(serializedSearchParams);
+      const nextQ = sp.get("q") ?? sp.get("search") ?? "";
+      setJurisdiction(normalizeJurisdiction(sp.get("jurisdiction")));
+      setSearchInput(nextQ);
+      setAppliedSearch(nextQ.trim());
+      setViewMode(
+        sp.get("view") === "cards" || sp.get("view") === "grid"
+          ? "grid"
+          : "table"
+      );
+      setPage(Math.max(1, parseInt(sp.get("page") || "1", 10) || 1));
+      setFilters({
+        status: sp.get("status") ?? "",
+        modelingEligibility: sp.get("modeling_eligibility") ?? "",
+        state: sp.get("state") ?? "",
+        hasExposure: sp.get("has_company_exposure") ?? "",
+        sortBy: normalizeSortBy(sp.get("sort_by")),
+        sortOrder: normalizeSortOrder(sp.get("sort_order")),
+      });
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [serializedSearchParams]);
+
+  // Debounce search typing smoothly
+  useEffect(() => {
+    const trimmed = searchInput.trim();
+    if (trimmed === appliedSearch) return;
+    const timer = setTimeout(() => {
+      setAppliedSearch(trimmed);
+      setPage(1);
+    }, SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [searchInput, appliedSearch]);
+
+  // Synchronize active directory state to URL query parameters
+  useEffect(() => {
+    if (!router?.replace) return;
+    const params = new URLSearchParams();
+    if (jurisdiction) params.set("jurisdiction", jurisdiction);
+    if (appliedSearch) params.set("q", appliedSearch);
+    if (filters.status) params.set("status", filters.status);
+    if (filters.modelingEligibility) {
+      params.set("modeling_eligibility", filters.modelingEligibility);
+    }
+    if (filters.state) params.set("state", filters.state);
+    if (filters.hasExposure) {
+      params.set("has_company_exposure", filters.hasExposure);
+    }
+    if (filters.sortBy !== "introduction_date") {
+      params.set("sort_by", filters.sortBy);
+    }
+    if (filters.sortOrder !== "desc") {
+      params.set("sort_order", filters.sortOrder);
+    }
+    if (viewMode === "grid") {
+      params.set("view", "cards");
+    }
+    if (page > 1) {
+      params.set("page", String(page));
+    }
+
+    const qs = params.toString();
+    if (qs !== lastSyncedQueryRef.current) {
+      lastSyncedQueryRef.current = qs;
+      router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+    }
+  }, [
+    jurisdiction,
+    appliedSearch,
+    filters,
+    viewMode,
+    page,
+    pathname,
+    router,
+  ]);
+
+  const isFiltered = Boolean(
+    jurisdiction ||
+      appliedSearch ||
+      filters.status ||
+      filters.modelingEligibility ||
+      filters.state ||
+      filters.hasExposure
+  );
+
+  // Fetch authoritative unfiltered total once if user landed directly on a filtered URL
+  useEffect(() => {
+    if (!isFiltered || totalIndexed !== null) return;
+    let cancelled = false;
+    billsApi
+      .listBills({ page: 1, limit: 1 })
+      .then((res) => {
+        if (!cancelled && typeof res?.total === "number") {
+          setTotalIndexed(res.total);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isFiltered, totalIndexed]);
+
+  const currentRequestKey = useMemo(
+    () =>
+      JSON.stringify({
+        page,
+        appliedSearch,
+        jurisdiction,
+        filters,
+        retryNonce,
+      }),
+    [page, appliedSearch, jurisdiction, filters, retryNonce]
+  );
+
+  const loading = resolvedKey !== currentRequestKey;
+
+  // Main legislative directory query
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
-    setError(null);
-    billsApi
-      .listBills({ page, limit: LIMIT, search: search || undefined, jurisdiction: jurisdiction || undefined })
-      .then((res) => { if (!cancelled) setData(res); })
-      .catch((err) => { if (!cancelled) setError(err?.userMessage ?? "Failed to load bills directory."); })
-      .finally(() => { if (!cancelled) setLoading(false); });
-    return () => { cancelled = true; };
-  }, [page, search, jurisdiction]);
 
-  const tableColumns: TableColumn<BillSummaryItem>[] = [
-    {
-      key: "title",
-      header: "Act / Enactment Title",
-      sortable: true,
-      render: (bill) => (
-        <div className="min-w-[240px] max-w-md">
-          <Link
-            href={`/bills/${bill.bill_id}`}
-            className="font-medium text-[var(--text-primary)] hover:text-indigo-300 transition-colors line-clamp-1"
-          >
-            {bill.title}
-          </Link>
-          <div className="flex items-center gap-1.5 mt-0.5">
-            <span className="text-[10px] font-mono text-[var(--text-faint)]">{bill.bill_number || bill.bill_id}</span>
-            {bill.year && <span className="text-[10px] text-slate-600">· {bill.year}</span>}
-          </div>
-        </div>
-      ),
+    const requestParams: Record<string, string | number | boolean | undefined> =
+      {
+        page,
+        limit: LIMIT,
+        search: appliedSearch || undefined,
+        jurisdiction: jurisdiction || undefined,
+        status: filters.status || undefined,
+        modeling_eligibility: filters.modelingEligibility || undefined,
+        state: filters.state || undefined,
+        has_company_exposure:
+          filters.hasExposure === "true"
+            ? true
+            : filters.hasExposure === "false"
+            ? false
+            : undefined,
+      };
+
+    if (
+      filters.sortBy !== "introduction_date" ||
+      filters.sortOrder !== "desc"
+    ) {
+      requestParams.sort_by = filters.sortBy;
+      requestParams.sort_order = filters.sortOrder;
+    }
+
+    billsApi
+      .listBills(requestParams)
+      .then((res) => {
+        if (cancelled) return;
+        setError(null);
+        setData(res);
+        setResolvedKey(currentRequestKey);
+        if (!isFiltered && typeof res?.total === "number") {
+          setTotalIndexed(res.total);
+        }
+      })
+      .catch((err: { userMessage?: string } | null) => {
+        if (cancelled) return;
+        setError(err?.userMessage ?? "Failed to load bills directory.");
+        setResolvedKey(currentRequestKey);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    currentRequestKey,
+    page,
+    appliedSearch,
+    jurisdiction,
+    filters,
+    isFiltered,
+  ]);
+
+  const handleJurisdictionChange = useCallback(
+    (next: JurisdictionSegmentValue) => {
+      setJurisdiction(next);
+      setPage(1);
+      // Clear specific state filter if switching to Central Parliament
+      if (next === "central" && filters.state) {
+        setFilters((prev) => ({ ...prev, state: "" }));
+      }
     },
-    {
-      key: "jurisdiction",
-      header: "Jurisdiction",
-      sortable: true,
-      width: "120px",
-      render: (bill) => (
-        <div className="flex items-center gap-1">
-          <JurisdictionBadge jurisdiction={bill.jurisdiction} />
-          {bill.state && (
-            <span className="text-[10px] font-mono text-[var(--text-muted)]">({bill.state})</span>
-          )}
-        </div>
-      ),
+    [filters.state]
+  );
+
+  const handleFilterChange = useCallback(
+    (patch: Partial<DirectoryFiltersState>) => {
+      setFilters((prev) => ({ ...prev, ...patch }));
+      setPage(1);
+      if (patch.sortBy || patch.sortOrder) {
+        setTableSortColumn(null);
+      }
+      // If user picks a specific State while on Central Parliament, switch segment to State Assemblies
+      if (patch.state && jurisdiction === "central") {
+        setJurisdiction("state");
+      }
     },
-    {
-      key: "status",
-      header: "Status",
-      sortable: true,
-      width: "110px",
-      render: (bill) => <StatusBadge status={bill.status} />,
+    [jurisdiction]
+  );
+
+  const handleSearchClear = useCallback(() => {
+    setSearchInput("");
+    setAppliedSearch("");
+    setPage(1);
+  }, []);
+
+  const handleSearchCommitImmediate = useCallback(() => {
+    setAppliedSearch(searchInput.trim());
+    setPage(1);
+  }, [searchInput]);
+
+  const handleResetAll = useCallback(() => {
+    setJurisdiction("");
+    setSearchInput("");
+    setAppliedSearch("");
+    setFilters({
+      status: "",
+      modelingEligibility: "",
+      state: "",
+      hasExposure: "",
+      sortBy: "introduction_date",
+      sortOrder: "desc",
+    });
+    setTableSortColumn(null);
+    setPage(1);
+  }, []);
+
+  const handleTableSortColumn = useCallback(
+    (col: Exclude<TableSortColumn, null>) => {
+      if (col === "title") {
+        const nextOrder: "asc" | "desc" =
+          filters.sortBy === "title" && filters.sortOrder === "asc"
+            ? "desc"
+            : "asc";
+        setFilters((prev) => ({
+          ...prev,
+          sortBy: "title",
+          sortOrder: nextOrder,
+        }));
+        setTableSortColumn("title");
+        setTableSortDirection(nextOrder);
+        setPage(1);
+        return;
+      }
+
+      if (tableSortColumn === col) {
+        setTableSortDirection((prev) => (prev === "asc" ? "desc" : "asc"));
+      } else {
+        setTableSortColumn(col);
+        setTableSortDirection("desc");
+      }
     },
-    {
-      key: "company_exposure_count",
-      header: "Exposures",
-      align: "right",
-      isNumeric: true,
-      sortable: true,
-      width: "100px",
-      render: (bill) => (
-        <span className="font-mono text-[var(--text-primary)]">
-          {bill.company_exposure_count ?? 0}
-        </span>
-      ),
-    },
-    {
-      key: "capability",
-      header: "Modeling Tier",
-      width: "120px",
-      render: (bill) => {
-        const level = getCapabilityLevel(bill.jurisdiction, bill.modeling_eligibility);
-        return <CapabilityBadge level={level} />;
-      },
-    },
-    {
-      key: "actions",
-      header: "Actions",
-      align: "right",
-      width: "110px",
-      render: (bill) => (
-        <Link
-          href={`/bills/${bill.bill_id}`}
-          className="inline-flex items-center gap-1 px-2 py-1 rounded bg-white/5 hover:bg-white/10 text-indigo-400 text-[11px] font-medium transition-colors"
-        >
-          Dossier ↗
-        </Link>
-      ),
-    },
-  ];
+    [filters.sortBy, filters.sortOrder, tableSortColumn]
+  );
+
+  const handlePageChange = useCallback((nextPage: number) => {
+    setPage(nextPage);
+    if (typeof window !== "undefined") {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  }, []);
+
+  const isInitialLoading = loading && data === null;
+  const isRefreshing =
+    (loading && data !== null) || searchInput.trim() !== appliedSearch;
+
+  const showStateBoundary = useMemo(
+    () => jurisdiction === "state" || Boolean(filters.state),
+    [jurisdiction, filters.state]
+  );
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto animate-fade-in">
-      {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-white/10 pb-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-xl font-bold text-[var(--text-primary)]">Bills Directory</h1>
-            <EpistemicBadge type="FACT" size="xs" />
-          </div>
-          <p className="text-xs text-[var(--text-muted)] mt-0.5">
-            Canonical statutory index of Central Parliament and State Assembly enactments
-          </p>
-        </div>
-        {data && (
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-mono text-[var(--text-muted)]">
-              {new Intl.NumberFormat("en-IN").format(data.total)} Enactments Indexed
-            </span>
+    <div
+      data-testid="bills-directory-page"
+      style={{ backgroundColor: "var(--bd-canvas)" }}
+      className="-mt-[68px] pt-[88px] pb-[64px] min-h-screen transition-colors duration-200"
+    >
+      <div className="mx-auto w-full max-w-[1440px] px-[16px] sm:px-[24px] lg:px-[32px] space-y-[20px]">
+        {/* 1. Editorial Header */}
+        <DirectoryHeader
+          totalIndexed={totalIndexed}
+          filteredTotal={data ? data.total : null}
+          isFiltered={isFiltered}
+          loading={isInitialLoading}
+        />
+
+        {/* 2. Segmented Jurisdiction Navigation + Discovery Search & Filters */}
+        <section
+          aria-label="Legislative discovery controls"
+          className="bd-controls-enter relative z-[15] space-y-[14px]"
+        >
+          <JurisdictionSegmentedNav
+            value={jurisdiction}
+            onChange={handleJurisdictionChange}
+            viewMode={viewMode}
+            onViewModeChange={setViewMode}
+          />
+
+          <DirectorySearchAndFilters
+            searchInput={searchInput}
+            onSearchInputChange={setSearchInput}
+            onSearchClear={handleSearchClear}
+            onSearchCommitImmediate={handleSearchCommitImmediate}
+            filters={filters}
+            onFilterChange={handleFilterChange}
+            isRefreshing={isRefreshing}
+          />
+        </section>
+
+        {/* 3. State Statutory Boundary Notice when browsing State Assemblies */}
+        {showStateBoundary && (
+          <DirectoryStateBoundaryNotice
+            activeState={filters.state || undefined}
+          />
+        )}
+
+        {/* 4. Initial Loading Skeleton */}
+        {isInitialLoading && <DirectoryLoadingSkeleton viewMode={viewMode} />}
+
+        {/* 5. Error State */}
+        {error && (
+          <ErrorState
+            error={error}
+            onRetry={() => setRetryNonce((n) => n + 1)}
+          />
+        )}
+
+        {/* 6. Empty State */}
+        {!isInitialLoading && !error && data && data.items.length === 0 && (
+          <DirectoryEmptyState
+            searchQuery={appliedSearch}
+            isFiltered={isFiltered}
+            onReset={handleResetAll}
+          />
+        )}
+
+        {/* 7. Directory Results (Table View or Cards View) + Pagination */}
+        {!error && data && data.items.length > 0 && (
+          <div className="space-y-[18px]">
+            {viewMode === "table" ? (
+              <DirectoryTableView
+                items={data.items}
+                sortColumn={tableSortColumn}
+                sortDirection={tableSortDirection}
+                onSortColumn={handleTableSortColumn}
+                navigatingBillId={navigatingBillId}
+                onNavigateBill={setNavigatingBillId}
+                isRefreshing={isRefreshing}
+              />
+            ) : (
+              <DirectoryCardsView
+                items={data.items}
+                navigatingBillId={navigatingBillId}
+                onNavigateBill={setNavigatingBillId}
+                isRefreshing={isRefreshing}
+              />
+            )}
+
+            <DirectoryPagination
+              page={data.page}
+              pages={data.pages}
+              total={data.total}
+              limit={data.limit}
+              onPageChange={handlePageChange}
+            />
           </div>
         )}
       </div>
-
-      {/* Jurisdiction Hub Tabs */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-white/5 pb-2">
-        <div className="flex flex-wrap items-center gap-1">
-          {[
-            { id: "", label: "All Legislation" },
-            { id: "central", label: "Central Parliament" },
-            { id: "state", label: "State Assemblies" },
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              onClick={() => { setJurisdiction(tab.id); setPage(1); }}
-              className={cn(
-                "px-3 py-1.5 rounded-md text-xs font-medium transition-colors",
-                jurisdiction === tab.id
-                  ? "bg-indigo-600 text-[var(--text-primary)] font-semibold"
-                  : "text-[var(--text-muted)] hover:text-white hover:bg-white/5"
-              )}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
-
-        {/* View mode toggle */}
-        <div className="flex items-center gap-1 bg-white/5 p-0.5 rounded-md border border-white/10">
-          <button
-            onClick={() => setViewMode("table")}
-            className={cn(
-              "px-2 py-1 rounded text-xs transition-colors",
-              viewMode === "table" ? "bg-white/15 text-[var(--text-primary)] font-medium" : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-            )}
-            title="Dense Table View"
-          >
-            ☰ Table
-          </button>
-          <button
-            onClick={() => setViewMode("grid")}
-            className={cn(
-              "px-2 py-1 rounded text-xs transition-colors",
-              viewMode === "grid" ? "bg-white/15 text-[var(--text-primary)] font-medium" : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-            )}
-            title="Card Grid View"
-          >
-            ⊞ Cards
-          </button>
-        </div>
-      </div>
-
-      {/* Sub-national State Firewall Banner if viewing State bills */}
-      {jurisdiction === "state" && (
-        <div className="animate-fade-in">
-          <StatePredictionFirewall />
-        </div>
-      )}
-
-      {/* Search Input Bar */}
-      <div className="flex flex-wrap items-center gap-3">
-        <SearchInput
-          id="bills-search"
-          value={search}
-          onChange={(v) => { setSearch(v); setPage(1); }}
-          placeholder="Search by title, bill number, or ministry..."
-          className="w-full sm:w-80"
-        />
-      </div>
-
-      {/* Loading Skeleton */}
-      {loading && (
-        <div className="space-y-3">
-          <SkeletonCard />
-          <SkeletonCard />
-        </div>
-      )}
-
-      {error && <ErrorState error={error} onRetry={() => setPage(1)} />}
-
-      {!loading && !error && data?.items.length === 0 && (
-        <EmptyState
-          title="No legislation found"
-          description="Try adjusting your keyword query or jurisdiction selection."
-          icon="📜"
-        />
-      )}
-
-      {/* Results Rendering */}
-      {!loading && !error && data && data.items.length > 0 && (
-        <>
-          {viewMode === "table" ? (
-            <InstitutionalTable
-              columns={tableColumns}
-              data={data.items}
-              keyExtractor={(b) => b.bill_id}
-              compact={true}
-              striped={true}
-              stickyHeader={true}
-            />
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-              {data.items.map((bill) => (
-                <BillCard key={bill.bill_id} bill={bill} />
-              ))}
-            </div>
-          )}
-
-          <Pagination
-            page={data.page}
-            pages={data.pages}
-            total={data.total}
-            limit={data.limit}
-            onPageChange={setPage}
-          />
-        </>
-      )}
     </div>
-  );
-}
-
-function BillCard({ bill }: { bill: BillSummaryItem }) {
-  const capLevel = getCapabilityLevel(bill.jurisdiction, bill.modeling_eligibility);
-
-  return (
-    <Link
-      href={`/bills/${bill.bill_id}`}
-      className="group block rounded-lg border border-white/10 bg-[#0c1322] p-4 hover:border-indigo-500/40 hover:bg-[#121b2f] transition-all duration-150 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-indigo-500"
-    >
-      <div className="flex items-start justify-between gap-2 mb-2">
-        <JurisdictionBadge jurisdiction={bill.jurisdiction} />
-        <StatusBadge status={bill.status} />
-      </div>
-
-      <h2 className="text-sm font-semibold text-[var(--text-primary)] group-hover:text-indigo-300 transition-colors line-clamp-2 mb-1.5">
-        {bill.title}
-      </h2>
-
-      {bill.summary && (
-        <p className="text-xs text-[var(--text-muted)] line-clamp-2 mb-3 leading-relaxed">
-          {bill.summary}
-        </p>
-      )}
-
-      <div className="flex items-center justify-between text-xs text-[var(--text-muted)] pt-2 border-t border-white/5">
-        <CapabilityBadge level={capLevel} />
-        <span className="font-mono text-[var(--text-secondary)] font-medium">
-          {bill.company_exposure_count ?? 0} exposures
-        </span>
-      </div>
-    </Link>
   );
 }

@@ -21,6 +21,7 @@ from typing import Any
 from fastapi import FastAPI, Response
 from fastapi.middleware.cors import CORSMiddleware
 
+from api.auth.provider import is_explicit_development_env
 from api.errors import register_error_handlers
 from api.middleware.logging_middleware import LoggingMiddleware
 from api.middleware.rate_limiter import RateLimitMiddleware
@@ -49,11 +50,14 @@ from api.routers import (
 )
 from api.schemas import HealthResponse
 from config.settings import settings
-from services.startup_validator import get_startup_validator
+from services.startup_validator import StartupValidationError, get_startup_validator
 
 
 def create_app() -> FastAPI:
     """Instantiate and configure the FastAPI application."""
+    if not is_explicit_development_env():
+        get_startup_validator().run_validation(strict=True)
+
     application = FastAPI(
         title=settings.API_TITLE,
         version=settings.API_VERSION,
@@ -128,7 +132,10 @@ def create_app() -> FastAPI:
         and operational subsystems are ready to serve production traffic.
         """
         validator = get_startup_validator()
-        report = validator.run_validation(strict=False)
+        try:
+            report = validator.run_validation(strict=False)
+        except StartupValidationError as exc:
+            report = exc.report
 
         if not report.can_start:
             response.status_code = 503
@@ -184,7 +191,7 @@ def create_app() -> FastAPI:
     @application.on_event("startup")
     def on_startup() -> None:
         validator = get_startup_validator()
-        validator.run_validation(strict=False)
+        validator.run_validation()
 
     return application
 

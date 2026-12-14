@@ -21,6 +21,7 @@ from api.auth.provider import (
     CurrentUser,
     create_session_token,
     get_auth_provider_status,
+    is_strict_development_mode,
     revoke_token,
 )
 from api.dependencies import (
@@ -78,6 +79,9 @@ class CurrentUserResponse(BaseModel):
     is_admin: bool
     is_member: bool
     is_viewer: bool
+    is_authenticated: bool
+    auth_mode: str
+    token_issuer: Optional[str] = None
     display_name: str
     email: Optional[str] = None
     plan_tier: str
@@ -105,19 +109,40 @@ def login(
         user = user_repo.get(email_clean, tenant_id=tenant_id)
 
     if not user:
-        # If user does not exist in dev/default tenant, auto-provision local test user
+        if not is_strict_development_mode():
+            audit_repo.log(
+                AuditLogEntry(
+                    tenant_id=(
+                        tenant_id
+                        if tenant_id and tenant_id not in {".", ".."}
+                        else "_unauthenticated_security"
+                    ),
+                    user_id="_unauthenticated",
+                    action="LOGIN_FAILURE",
+                    resource="session",
+                    resource_id=email_clean[:64] or "unknown",
+                    status="FAILURE",
+                    details={"reason": "USER_NOT_FOUND"},
+                )
+            )
+            raise UnauthorizedError(
+                code="INVALID_CREDENTIALS",
+                message="Invalid email or password.",
+            )
+
+        # Strict development mode only: auto-provision non-privileged MEMBER test user
         user = User(
             user_id=email_clean.split("@")[0],
             tenant_id=tenant_id,
             email=email_clean,
             display_name=email_clean.split("@")[0].title(),
-            role="OWNER" if "admin" in email_clean else "MEMBER",
+            role="MEMBER",
         )
         user_repo.create(user)
 
-    # If password is set on user, verify it
-    if user.password_hash and req.password:
-        if not verify_password(user.password_hash, req.password):
+    # Verify password whenever password_hash is present; outside strict dev, require password
+    if user.password_hash:
+        if not req.password or not verify_password(user.password_hash, req.password):
             audit_repo.log(
                 AuditLogEntry(
                     tenant_id=tenant_id,
@@ -130,6 +155,19 @@ def login(
                 )
             )
             raise UnauthorizedError(code="INVALID_CREDENTIALS", message="Invalid email or password.")
+    elif not is_strict_development_mode():
+        audit_repo.log(
+            AuditLogEntry(
+                tenant_id=tenant_id,
+                user_id=user.user_id,
+                action="LOGIN_FAILURE",
+                resource="session",
+                resource_id=user.user_id,
+                status="FAILURE",
+                details={"reason": "PASSWORD_REQUIRED"},
+            )
+        )
+        raise UnauthorizedError(code="INVALID_CREDENTIALS", message="Password authentication is required.")
 
     # Generate cryptographically signed token
     token = create_session_token(
@@ -247,15 +285,24 @@ def get_me(
     display_name = user.display_name if user and user.display_name else current_user.user_id
     email = user.email if user else None
 
+    is_authenticated = bool(
+        current_user.is_authenticated
+        and current_user.token_issuer != "development_provider"
+    )
+    auth_mode = "verified_jwt" if is_authenticated else "unauthenticated_dev_fallback"
+
     return CurrentUserResponse(
         user_id=current_user.user_id,
         tenant_id=current_user.tenant_id,
         role=current_user.role,
         roles=current_user.roles,
-        is_owner=current_user.is_owner,
-        is_admin=current_user.is_admin,
-        is_member=current_user.is_member,
-        is_viewer=current_user.is_viewer,
+        is_owner=current_user.is_owner if is_authenticated else False,
+        is_admin=current_user.is_admin if is_authenticated else False,
+        is_member=current_user.is_member if is_authenticated else False,
+        is_viewer=current_user.is_viewer if is_authenticated else False,
+        is_authenticated=is_authenticated,
+        auth_mode=auth_mode,
+        token_issuer=current_user.token_issuer,
         display_name=display_name,
         email=email,
         plan_tier=plan_tier,

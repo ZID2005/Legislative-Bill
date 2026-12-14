@@ -64,7 +64,7 @@ vi.mock("@/lib/api/auth", () => ({
   },
 }));
 
-// Mock Monitoring API
+// Mock Monitoring API (Task 1.20B-D2: TopNavbar & Overview use sanitized public getFreshness)
 vi.mock("@/lib/api/monitoring", () => ({
   monitoringApi: {
     getOverview: vi.fn().mockResolvedValue({
@@ -80,6 +80,17 @@ vi.mock("@/lib/api/monitoring", () => ({
       last_run_id: "run_alpha_01",
       last_run_timestamp: "2026-10-29T12:00:00Z",
       sources_summary: [],
+    }),
+    getFreshness: vi.fn().mockResolvedValue({
+      overall_status: "LIVE",
+      as_of: "2026-10-29T12:00:00Z",
+      timestamp: "2026-10-29T12:00:00Z",
+      total_datasets: 9,
+      live_count: 8,
+      recent_count: 0,
+      stale_count: 0,
+      not_available_count: 1,
+      datasets: [],
     }),
   },
 }));
@@ -367,7 +378,14 @@ describe("Task 1.7A — Global Navigation Frame (TopNavbar)", () => {
     expect(screen.getByRole("menu", { name: /Legislation navigation/i })).toBeInTheDocument();
     expect(screen.getByText("Bills Directory")).toBeInTheDocument();
     expect(screen.getByText("Legislative Explorer")).toBeInTheDocument();
-    expect(screen.getByText("State Assemblies")).toBeInTheDocument();
+    expect(screen.getByText("Latest Enactments")).toBeInTheDocument();
+    expect(screen.getByText("Upcoming Calendar")).toBeInTheDocument();
+    expect(screen.getByText("Bill Comparison")).toBeInTheDocument();
+    expect(screen.getByText("Platform Overview")).toBeInTheDocument();
+    // Task 1.19: Redundant standalone State Assemblies entry removed from Legislation dropdown
+    expect(screen.queryByText("State Assemblies")).not.toBeInTheDocument();
+    // Task 1.20B-D1-Phase-B: Admin-only Live Intake Feed removed from ordinary Legislation dropdown
+    expect(screen.queryByText("Live Intake Feed")).not.toBeInTheDocument();
 
     // Escape closes dropdown
     fireEvent.keyDown(legBtn, { key: "Escape" });
@@ -385,7 +403,7 @@ describe("Task 1.7A — Global Navigation Frame (TopNavbar)", () => {
     });
   });
 
-  it("toggles mobile drawer on hamburger button click", () => {
+  it("toggles mobile drawer on hamburger button click", async () => {
     render(<TopNavbar />);
 
     const menuBtn = screen.getByLabelText(/Open navigation menu/i);
@@ -394,7 +412,8 @@ describe("Task 1.7A — Global Navigation Frame (TopNavbar)", () => {
     const mobileDrawer = screen.getByRole("dialog", { name: /Mobile navigation/i });
     expect(mobileDrawer).toBeInTheDocument();
 
-    // Verify presence of System & Observability links inside drawer
+    // Verify presence of System & Account + Admin-only operational links for verified ADMIN
+    expect(await screen.findByText("Live Intake Feed")).toBeInTheDocument();
     expect(screen.getByText("Legislative Monitoring")).toBeInTheDocument();
     expect(screen.getByText("Platform Coverage")).toBeInTheDocument();
     expect(screen.getByText("Settings & RBAC")).toBeInTheDocument();

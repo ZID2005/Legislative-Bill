@@ -283,6 +283,17 @@ class WatchlistService:
             bill = self.bill_repo.get(bill_norm)
             if not bill:
                 bill = self.state_bill_repo.get(bill_norm)
+            if not bill:
+                try:
+                    from services.monitoring.identity_reconciliation import (
+                        get_identity_reconciliation_registry,
+                    )
+
+                    hist_id = get_identity_reconciliation_registry().resolve_historical_id(bill_norm)
+                    if hist_id:
+                        bill = self.state_bill_repo.get(hist_id) or self.bill_repo.get(hist_id)
+                except Exception:
+                    pass
 
             if not bill:
                 raise ValueError(f"Bill '{raw_id}' not found in Central or State bill repository")

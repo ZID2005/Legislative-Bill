@@ -442,10 +442,26 @@ class UnifiedLegislativeDiscoveryService:
         ]
 
     def get_bill_by_id(self, bill_id: str) -> Optional[UnifiedBillRecord]:
-        """Retrieve a single unified bill record by its bill_id."""
+        """
+        Retrieve a single unified bill record by its bill_id, supporting
+        auditable historical-to-canonical alias resolution (Task 1.20B-A C-3).
+        """
         self._ensure_loaded()
         assert self._records_by_id is not None
-        return self._records_by_id.get(bill_id)
+        rec = self._records_by_id.get(bill_id)
+        if rec is not None:
+            return rec
+        try:
+            from services.monitoring.identity_reconciliation import (
+                get_identity_reconciliation_registry,
+            )
+
+            hist_id = get_identity_reconciliation_registry().resolve_historical_id(bill_id)
+            if hist_id and hist_id in self._records_by_id:
+                return self._records_by_id[hist_id]
+        except Exception:
+            pass
+        return None
 
     def get_bills_by_jurisdiction(self, jurisdiction: str) -> list[UnifiedBillRecord]:
         """Filter bills by jurisdiction ('central' or 'state')."""

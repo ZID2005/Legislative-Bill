@@ -216,8 +216,8 @@ export function MercuryFooter() {
                 </Link>
               </li>
               <li>
-                <Link href="/monitoring" className="hover:text-white transition-colors">
-                  System Monitoring
+                <Link href="/latest-bills" className="hover:text-white transition-colors">
+                  Latest Developments
                 </Link>
               </li>
               <li>

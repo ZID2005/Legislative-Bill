@@ -56,6 +56,7 @@ _CREDENTIALS_RE = re.compile(r"https?://[^@]+@")
 KNOWN_LEGISLATIVE_DOMAINS: tuple[str, ...] = (
     "nic.in",
     "gov.in",
+    "sansad.in",
     "parliament.in",
     "rajyasabha.in",
     "rajyasabha.nic.in",
@@ -78,10 +79,14 @@ KNOWN_LEGISLATIVE_DOMAINS: tuple[str, ...] = (
     "finmin.nic.in",
     "mof.gov.in",
     # State-specific portals (partial list)
+    "aplegislature.org",
+    "legislation.aplegislature.org",
     "aponline.gov.in",
     "karnataka.gov.in",
+    "niyamasabha.org",
     "kerala.gov.in",
     "telangana.gov.in",
+    "legislation-legislature.telangana.gov.in",
     "ap.gov.in",
     "tamilnadu.gov.in",
     "maharashtra.gov.in",
